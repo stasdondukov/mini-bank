@@ -20,6 +20,7 @@ import java.util.Locale;
 
 public class ConcurrentBankDemo {
     private static final int OPERATIONS_PER_CLIENT = 2_000;
+    private static final long MONITOR_INTERVAL_MILLIS = 5;
 
     public static void main(String[] args) {
         boolean synchronizedTransfers = args.length == 0 || !args[0].equals("--unsafe");
@@ -47,6 +48,9 @@ public class ConcurrentBankDemo {
         double initialTotal = bank.totalBalance();
         System.out.println("Synchronized transfers: " + synchronizedTransfers);
         System.out.printf(Locale.ROOT, "INITIAL_TOTAL = %.0f%n", initialTotal);
+        Thread monitor = new Thread(new BankMonitor(
+            bank::totalBalance, initialTotal, MONITOR_INTERVAL_MILLIS, System.out
+        ), "Bank Monitor");
 
         List<BankClient> clients = new ArrayList<>();
         List<Thread> threads = new ArrayList<>();
@@ -58,12 +62,18 @@ public class ConcurrentBankDemo {
             threads.add(new Thread(client, "Client " + (i + 1)));
         }
 
-        synchronized (bank) {
-            for (Thread thread : threads) {
-                thread.start();
+        monitor.start();
+        try {
+            synchronized (bank) {
+                for (Thread thread : threads) {
+                    thread.start();
+                }
             }
+            waitForThreads(threads);
+        } finally {
+            monitor.interrupt();
+            waitForThreads(List.of(monitor));
         }
-        waitForClients(threads);
         double finalTotal = bank.totalBalance();
 
         for (int i = 0; i < clients.size(); i++) {
@@ -84,7 +94,7 @@ public class ConcurrentBankDemo {
         System.out.println("INVARIANT = " + (initialTotal == finalTotal));
     }
 
-    private static void waitForClients(List<Thread> threads) {
+    private static void waitForThreads(List<Thread> threads) {
         boolean interrupted = false;
         for (Thread thread : threads) {
             while (thread.isAlive()) {
