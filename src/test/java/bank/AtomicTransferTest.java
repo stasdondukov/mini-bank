@@ -52,6 +52,58 @@ class AtomicTransferTest {
     }
 
     @Test
+    void bothDirectionsLockTheLowerAccountNumberFirst() throws InterruptedException {
+        BankAccount first = new DebitAccount("0000000001", "A", 100);
+        BankAccount second = new DebitAccount("0000000002", "B", 200);
+        Thread forward = worker(() -> first.transferTo(second, 10, 0));
+        Thread backward = worker(() -> second.transferTo(first, 20, 0));
+        Thread deposit = worker(() -> second.deposit(5));
+
+        synchronized (first) {
+            forward.start();
+            backward.start();
+            awaitBlocked(forward);
+            awaitBlocked(backward);
+            deposit.start();
+            join(deposit);
+            assertEquals(205.0, second.getBalance());
+        }
+
+        join(forward);
+        join(backward);
+        assertEquals(110.0, first.getBalance());
+        assertEquals(195.0, second.getBalance());
+    }
+
+    @Test
+    void oppositeTransfersWithEqualNumbersUseAStableLockOrder() throws InterruptedException {
+        BankAccount first = new DebitAccount("0000000001", "A", 10_000);
+        BankAccount second = new DebitAccount("0000000001", "B", 10_000);
+        AtomicInteger completed = new AtomicInteger();
+        Thread forward = worker(() -> {
+            for (int i = 0; i < 5_000; i++) {
+                first.transferTo(second, 1, 0);
+                completed.incrementAndGet();
+            }
+        });
+        Thread backward = worker(() -> {
+            for (int i = 0; i < 5_000; i++) {
+                second.transferTo(first, 1, 0);
+                completed.incrementAndGet();
+            }
+        });
+
+        forward.start();
+        backward.start();
+        join(forward);
+        join(backward);
+
+        assertEquals(10_000, completed.get());
+        assertEquals(10_000.0, first.getBalance());
+        assertEquals(10_000.0, second.getBalance());
+    }
+
+    @Test
     void bothAccountsAreLockedUntilTransferCompletes() throws InterruptedException {
         BankAccount source = new DebitAccount("0000000001", "A", 100);
         PausingAccount destination = new PausingAccount(false);
