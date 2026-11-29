@@ -9,6 +9,7 @@ final class BankMonitor implements Runnable {
     private final double expectedTotal;
     private final long intervalMillis;
     private final PrintStream output;
+    private volatile boolean stopRequested;
 
     BankMonitor(DoubleSupplier totalBalance, double expectedTotal, long intervalMillis,
                 PrintStream output) {
@@ -18,9 +19,13 @@ final class BankMonitor implements Runnable {
         this.output = output;
     }
 
+    void requestStop() {
+        stopRequested = true;
+    }
+
     @Override
     public void run() {
-        while (!Thread.currentThread().isInterrupted()) {
+        while (!stopRequested && !Thread.currentThread().isInterrupted()) {
             double total = totalBalance.getAsDouble();
             String status = total == expectedTotal ? "OK" : "ERROR";
             output.printf(Locale.ROOT, "[MONITOR] total=%.0f %s%n", total, status);
@@ -29,7 +34,9 @@ final class BankMonitor implements Runnable {
                 Thread.sleep(intervalMillis);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
+                break;
             }
         }
+        output.println("[MONITOR] stopped");
     }
 }

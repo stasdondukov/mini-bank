@@ -48,9 +48,10 @@ public class ConcurrentBankDemo {
         double initialTotal = bank.totalBalance();
         System.out.println("Synchronized transfers: " + synchronizedTransfers);
         System.out.printf(Locale.ROOT, "INITIAL_TOTAL = %.0f%n", initialTotal);
-        Thread monitor = new Thread(new BankMonitor(
+        BankMonitor monitor = new BankMonitor(
             bank::totalBalance, initialTotal, MONITOR_INTERVAL_MILLIS, System.out
-        ), "Bank Monitor");
+        );
+        Thread monitorThread = new Thread(monitor, "Bank Monitor");
 
         List<BankClient> clients = new ArrayList<>();
         List<Thread> threads = new ArrayList<>();
@@ -62,7 +63,7 @@ public class ConcurrentBankDemo {
             threads.add(new Thread(client, "Client " + (i + 1)));
         }
 
-        monitor.start();
+        monitorThread.start();
         try {
             synchronized (bank) {
                 for (Thread thread : threads) {
@@ -71,8 +72,9 @@ public class ConcurrentBankDemo {
             }
             waitForThreads(threads);
         } finally {
-            monitor.interrupt();
-            waitForThreads(List.of(monitor));
+            monitor.requestStop();
+            monitorThread.interrupt();
+            waitForThreads(List.of(monitorThread));
         }
         double finalTotal = bank.totalBalance();
 
@@ -97,9 +99,10 @@ public class ConcurrentBankDemo {
     private static void waitForThreads(List<Thread> threads) {
         boolean interrupted = false;
         for (Thread thread : threads) {
-            while (thread.isAlive()) {
+            while (true) {
                 try {
                     thread.join();
+                    break;
                 } catch (InterruptedException e) {
                     interrupted = true;
                     for (Thread client : threads) {
