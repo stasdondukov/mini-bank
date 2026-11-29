@@ -52,6 +52,11 @@ public class ConcurrentBankDemo {
             bank::totalBalance, initialTotal, MONITOR_INTERVAL_MILLIS, System.out
         );
         Thread monitorThread = new Thread(monitor, "Bank Monitor");
+        TransferStatistics statistics = bank.statistics();
+        StatisticsMonitor statisticsMonitor = new StatisticsMonitor(
+            statistics, MONITOR_INTERVAL_MILLIS, System.out
+        );
+        Thread statisticsThread = new Thread(statisticsMonitor, "Statistics Monitor");
 
         List<BankClient> clients = new ArrayList<>();
         List<Thread> threads = new ArrayList<>();
@@ -63,8 +68,9 @@ public class ConcurrentBankDemo {
             threads.add(new Thread(client, "Client " + (i + 1)));
         }
 
-        monitorThread.start();
         try {
+            monitorThread.start();
+            statisticsThread.start();
             synchronized (bank) {
                 for (Thread thread : threads) {
                     thread.start();
@@ -73,8 +79,10 @@ public class ConcurrentBankDemo {
             waitForThreads(threads);
         } finally {
             monitor.requestStop();
+            statisticsMonitor.requestStop();
             monitorThread.interrupt();
-            waitForThreads(List.of(monitorThread));
+            statisticsThread.interrupt();
+            waitForThreads(List.of(monitorThread, statisticsThread));
         }
         double finalTotal = bank.totalBalance();
 
@@ -84,7 +92,6 @@ public class ConcurrentBankDemo {
                 threads.get(i).getName(), client.succeeded(), client.rejected(), client.errors());
         }
 
-        TransferStatistics statistics = bank.statistics();
         int successfulTransfers = statistics.successfulTransfers();
         int failedTransfers = statistics.failedTransfers();
         int totalAttempts = statistics.totalAttempts();
