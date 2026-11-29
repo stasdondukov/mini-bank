@@ -11,6 +11,7 @@ final class ConcurrentBank {
     private final TransferApplicationService transfers;
     private final BankReportService reports;
     private final boolean synchronizedTransfers;
+    private final TransferStatistics statistics = new TransferStatistics();
 
     ConcurrentBank(TransferApplicationService transfers, BankReportService reports) {
         this(transfers, reports, true);
@@ -24,13 +25,24 @@ final class ConcurrentBank {
     }
 
     void transfer(AccountNumber from, AccountNumber to, double amount) {
-        if (synchronizedTransfers) {
-            synchronized (this) {
+        statistics.recordAttempt();
+        try {
+            if (synchronizedTransfers) {
+                synchronized (this) {
+                    transfers.transfer(from, to, amount);
+                }
+            } else {
                 transfers.transfer(from, to, amount);
             }
-        } else {
-            transfers.transfer(from, to, amount);
+        } catch (RuntimeException e) {
+            statistics.recordFailure();
+            throw e;
         }
+        statistics.recordSuccess();
+    }
+
+    TransferStatistics statistics() {
+        return statistics;
     }
 
     synchronized List<AccountSummary> snapshot() {

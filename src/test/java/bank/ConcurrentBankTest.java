@@ -43,6 +43,7 @@ class ConcurrentBankTest {
         assertEquals(1, client.succeeded());
         assertEquals(0, client.errors());
         assertEquals(1, journal.size());
+        assertStatistics(bank, 1, 1, 2);
         assertEquals(500_000.0, totalBalance());
     }
 
@@ -72,6 +73,7 @@ class ConcurrentBankTest {
             }
 
             assertEquals(9_960, journal.size());
+            assertStatistics(bank, 9_960, 40, 10_000);
             assertEquals(500_000.0, totalBalance());
             assertEquals(initialTotal, bank.totalBalance());
         } finally {
@@ -94,7 +96,53 @@ class ConcurrentBankTest {
         assertEquals(1, client.succeeded());
         assertEquals(1, client.rejected());
         assertEquals(0, client.errors());
+        assertStatistics(unsafeBank, 1, 1, 2);
         assertEquals(initialTotal, unsafeBank.totalBalance());
+    }
+
+    @Test
+    void statisticsCountConcurrentAttemptsWithoutOuterLock() throws InterruptedException {
+        ConcurrentBank unsafeBank = createBank(false);
+        List<Thread> threads = new ArrayList<>();
+        for (int i = 0; i < numbers.size(); i++) {
+            AccountNumber from = numbers.get(i);
+            AccountNumber to = numbers.get((i + 1) % numbers.size());
+            threads.add(new Thread(new BankClient(unsafeBank, from, to, 1_000)));
+        }
+
+        for (Thread thread : threads) {
+            thread.start();
+        }
+        for (Thread thread : threads) {
+            thread.join(5_000);
+            assertFalse(thread.isAlive());
+        }
+
+        assertStatistics(unsafeBank, 4_980, 20, 5_000);
+        assertEquals(4_980, journal.size());
+        assertEquals(500_000.0, unsafeBank.totalBalance());
+    }
+
+    @Test
+    void unexpectedTransferErrorIsCountedAsFailed() throws InterruptedException {
+        AccountNumber missing = new AccountNumber("9999999999");
+        BankClient client = new BankClient(bank, numbers.get(0), missing, 2);
+        Thread thread = new Thread(client);
+        thread.start();
+        thread.join(5_000);
+
+        assertFalse(thread.isAlive());
+        assertEquals(2, client.errors());
+        assertEquals(0, journal.size());
+        assertStatistics(bank, 0, 2, 2);
+    }
+
+    private void assertStatistics(ConcurrentBank bank, int succeeded, int failed, int attempts) {
+        TransferStatistics statistics = bank.statistics();
+        assertEquals(succeeded, statistics.successfulTransfers());
+        assertEquals(failed, statistics.failedTransfers());
+        assertEquals(attempts, statistics.totalAttempts());
+        assertEquals(statistics.totalAttempts(), statistics.successfulTransfers() + statistics.failedTransfers());
     }
 
     private ConcurrentBank createBank() {

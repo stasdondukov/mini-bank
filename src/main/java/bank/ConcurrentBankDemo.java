@@ -84,6 +84,15 @@ public class ConcurrentBankDemo {
                 threads.get(i).getName(), client.succeeded(), client.rejected(), client.errors());
         }
 
+        TransferStatistics statistics = bank.statistics();
+        int successfulTransfers = statistics.successfulTransfers();
+        int failedTransfers = statistics.failedTransfers();
+        int totalAttempts = statistics.totalAttempts();
+        System.out.println("successfulTransfers = " + successfulTransfers);
+        System.out.println("failedTransfers = " + failedTransfers);
+        System.out.println("totalAttempts = " + totalAttempts);
+        System.out.println("STATISTICS_OK = " + (successfulTransfers + failedTransfers == totalAttempts));
+
         List<AccountSummary> balances = bank.snapshot().stream()
             .sorted(Comparator.comparing(account -> account.number().value()))
             .toList();
