@@ -13,6 +13,7 @@ import bank.domain.DebitAccount;
 import bank.domain.NoCommission;
 import bank.ports.AccountRepository;
 
+import java.io.PrintStream;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -23,6 +24,10 @@ public class ConcurrentBankDemo {
     private static final long MONITOR_INTERVAL_MILLIS = 5;
 
     public static void main(String[] args) {
+        run(args, System.out);
+    }
+
+    static void run(String[] args, PrintStream output) {
         boolean synchronizedTransfers = args.length == 0 || !args[0].equals("--unsafe");
         List<AccountNumber> numbers = List.of(
             new AccountNumber("0000000001"),
@@ -46,15 +51,15 @@ public class ConcurrentBankDemo {
             synchronizedTransfers
         );
         double initialTotal = bank.totalBalance();
-        System.out.println("Synchronized transfers: " + synchronizedTransfers);
-        System.out.printf(Locale.ROOT, "INITIAL_TOTAL = %.0f%n", initialTotal);
+        output.println("Synchronized transfers: " + synchronizedTransfers);
+        output.printf(Locale.ROOT, "INITIAL_TOTAL = %.0f%n", initialTotal);
         BankMonitor monitor = new BankMonitor(
-            bank::totalBalance, initialTotal, MONITOR_INTERVAL_MILLIS, System.out
+            bank::totalBalance, initialTotal, MONITOR_INTERVAL_MILLIS, output
         );
         Thread monitorThread = new Thread(monitor, "Bank Monitor");
         TransferStatistics statistics = bank.statistics();
         StatisticsMonitor statisticsMonitor = new StatisticsMonitor(
-            statistics, MONITOR_INTERVAL_MILLIS, System.out
+            statistics, MONITOR_INTERVAL_MILLIS, output
         );
         Thread statisticsThread = new Thread(statisticsMonitor, "Statistics Monitor");
 
@@ -85,31 +90,39 @@ public class ConcurrentBankDemo {
             waitForThreads(List.of(monitorThread, statisticsThread));
         }
         double finalTotal = bank.totalBalance();
-
-        for (int i = 0; i < clients.size(); i++) {
-            BankClient client = clients.get(i);
-            System.out.printf("%s: %d completed, %d rejected, %d errors%n",
-                threads.get(i).getName(), client.succeeded(), client.rejected(), client.errors());
-        }
-
         int successfulTransfers = statistics.successfulTransfers();
         int failedTransfers = statistics.failedTransfers();
         int totalAttempts = statistics.totalAttempts();
-        System.out.println("successfulTransfers = " + successfulTransfers);
-        System.out.println("failedTransfers = " + failedTransfers);
-        System.out.println("totalAttempts = " + totalAttempts);
-        System.out.println("STATISTICS_OK = " + (successfulTransfers + failedTransfers == totalAttempts));
+
+        output.println("=== FINAL REPORT ===");
+        output.printf(Locale.ROOT, "Initial total: %.0f%n", initialTotal);
+        output.printf(Locale.ROOT, "Final total: %.0f%n", finalTotal);
+        output.println("Successful transfers: " + successfulTransfers);
+        output.println("Failed transfers: " + failedTransfers);
+        output.println("Total attempts: " + totalAttempts);
+        output.println("Transfer statistics: " +
+            (successfulTransfers + failedTransfers == totalAttempts ? "OK" : "ERROR"));
+        output.println("Bank invariant: " + (initialTotal == finalTotal ? "OK" : "ERROR"));
+
+        for (int i = 0; i < clients.size(); i++) {
+            BankClient client = clients.get(i);
+            output.printf("%s: %d completed, %d rejected, %d errors%n",
+                threads.get(i).getName(), client.succeeded(), client.rejected(), client.errors());
+        }
 
         List<AccountSummary> balances = bank.snapshot().stream()
             .sorted(Comparator.comparing(account -> account.number().value()))
             .toList();
         for (int i = 0; i < balances.size(); i++) {
             AccountSummary account = balances.get(i);
-            System.out.printf(Locale.ROOT, "Account %c (%s) = %.0f%n",
+            output.printf(Locale.ROOT, "Account %c (%s) = %.0f%n",
                 'A' + i, account.number().value(), account.balance());
         }
-        System.out.printf(Locale.ROOT, "FINAL_TOTAL = %.0f%n", finalTotal);
-        System.out.println("INVARIANT = " + (initialTotal == finalTotal));
+        boolean allWorkersStopped = threads.stream()
+            .allMatch(thread -> thread.getState() == Thread.State.TERMINATED)
+            && monitorThread.getState() == Thread.State.TERMINATED
+            && statisticsThread.getState() == Thread.State.TERMINATED;
+        output.println(allWorkersStopped ? "All workers stopped." : "Some workers are still running.");
     }
 
     private static void waitForThreads(List<Thread> threads) {
