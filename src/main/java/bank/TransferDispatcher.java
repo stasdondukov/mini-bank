@@ -1,0 +1,48 @@
+package bank;
+
+import bank.application.TransferJob;
+
+import java.io.PrintStream;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.atomic.AtomicInteger;
+
+final class TransferDispatcher {
+    private final ConcurrentBank bank;
+    private final ExecutorService executor;
+    private final PrintStream output;
+    private final AtomicInteger received = new AtomicInteger();
+    private final AtomicInteger submitted = new AtomicInteger();
+    private final AtomicInteger started = new AtomicInteger();
+
+    TransferDispatcher(ConcurrentBank bank, ExecutorService executor, PrintStream output) {
+        this.bank = bank;
+        this.executor = executor;
+        this.output = output;
+    }
+
+    void submit(TransferJob job) {
+        received.incrementAndGet();
+        executor.execute(() -> execute(job));
+        submitted.incrementAndGet();
+    }
+
+    private void execute(TransferJob job) {
+        if (started.getAndIncrement() < 12) {
+            output.printf("Request %d worker=%s%n", job.id(), Thread.currentThread().getName());
+        }
+        try {
+            bank.transfer(job.from(), job.to(), job.amount());
+        } catch (RuntimeException e) {
+            output.printf("Request %d failed: %s: %s%n", job.id(),
+                e.getClass().getSimpleName(), e.getMessage());
+        }
+    }
+
+    int received() {
+        return received.get();
+    }
+
+    int submitted() {
+        return submitted.get();
+    }
+}
