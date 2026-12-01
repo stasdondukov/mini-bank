@@ -1,11 +1,20 @@
 package bank;
 
 import bank.application.TransferJob;
+import bank.application.TransferResult;
+import bank.application.TransferResultStatus;
+import bank.domain.BlockedAccountException;
+import bank.domain.InsufficientFundsException;
+import bank.domain.InvalidAmountException;
+import bank.domain.InvalidTransferException;
+import bank.domain.TransferLimitExceededException;
 
 import java.io.PrintStream;
 import java.util.Set;
+import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
 
 final class TransferDispatcher {
@@ -27,13 +36,15 @@ final class TransferDispatcher {
         this.delayMillis = delayMillis;
     }
 
-    void submit(TransferJob job) {
+    Future<TransferResult> submit(TransferJob job) {
         received.incrementAndGet();
-        executor.execute(() -> execute(job));
+        Callable<TransferResult> task = () -> execute(job);
+        Future<TransferResult> future = executor.submit(task);
         submitted.incrementAndGet();
+        return future;
     }
 
-    private void execute(TransferJob job) {
+    private TransferResult execute(TransferJob job) {
         String worker = Thread.currentThread().getName();
         workers.add(worker);
         if (started.getAndIncrement() < 12) {
@@ -41,9 +52,12 @@ final class TransferDispatcher {
         }
         try {
             bank.transfer(job.from(), job.to(), job.amount());
-        } catch (RuntimeException e) {
-            output.printf("Request %d failed: %s: %s%n", job.id(),
-                e.getClass().getSimpleName(), e.getMessage());
+            return new TransferResult(job.id(), TransferResultStatus.SUCCESS, "Transfer completed");
+        } catch (InvalidAmountException | InsufficientFundsException | TransferLimitExceededException
+                 | InvalidTransferException | BlockedAccountException e) {
+            String message = e.getClass().getSimpleName() + ": " + e.getMessage();
+            output.printf("Request %d failed: %s%n", job.id(), message);
+            return new TransferResult(job.id(), TransferResultStatus.REJECTED, message);
         } finally {
             if (delayMillis > 0) {
                 try {

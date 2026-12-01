@@ -2,6 +2,7 @@ package bank.application;
 
 import bank.domain.AccountNumber;
 import bank.domain.BankAccount;
+import bank.domain.InvalidTransferException;
 import bank.ports.AccountLookup;
 
 import java.util.Optional;
@@ -19,8 +20,8 @@ public class TransferApplicationService {
         Optional<BankAccount> from = accounts.findById(fromNumber);
         Optional<BankAccount> to = accounts.findById(toNumber);
         transferService.transfer(
-            from.orElseThrow(() -> new IllegalArgumentException("Source account not found")),
-            to.orElseThrow(() -> new IllegalArgumentException("Destination account not found")),
+            from.orElseThrow(() -> new InvalidTransferException("Source account not found")),
+            to.orElseThrow(() -> new InvalidTransferException("Destination account not found")),
             amount
         );
     }

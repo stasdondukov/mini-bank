@@ -3,8 +3,10 @@ package bank.application;
 import bank.application.annotation.Audited;
 import bank.domain.AccountNumber;
 import bank.domain.BankAccount;
+import bank.domain.BlockedAccountException;
 import bank.domain.CommissionPolicy;
 import bank.domain.InvalidAmountException;
+import bank.domain.InvalidTransferException;
 import bank.domain.Transaction;
 import bank.domain.TransactionStatus;
 import bank.domain.TransactionType;
@@ -41,13 +43,13 @@ public class TransferService {
             throw new InvalidAmountException("Transfer amount must be positive");
         }
         if (from.equals(to)) {
-            throw new IllegalArgumentException("Cannot transfer to the same account");
+            throw new InvalidTransferException("Cannot transfer to the same account");
         }
         if (amount > 50000) {
             throw new TransferLimitExceededException("Transfer limit exceeded");
         }
         if (isAccountBlocked(from.getNumber())) {
-            throw new IllegalStateException("Source account is blocked");
+            throw new BlockedAccountException("Source account is blocked");
         }
         double commission = commissionPolicy.calculate(amount);
         from.transferTo(to, amount, commission);

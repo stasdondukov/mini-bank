@@ -7,6 +7,8 @@ import bank.application.TransactionJournal;
 import bank.application.TransferApplicationService;
 import bank.application.TransferEventPublisher;
 import bank.application.TransferJob;
+import bank.application.TransferResult;
+import bank.application.TransferResultStatus;
 import bank.application.TransferService;
 import bank.domain.AccountNumber;
 import bank.domain.DebitAccount;
@@ -15,10 +17,13 @@ import bank.ports.AccountRepository;
 
 import java.io.PrintStream;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
@@ -72,6 +77,8 @@ public class PoolBankDemo {
         );
         ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
         ScheduledFuture<?> monitorTask;
+        Map<Long, Future<TransferResult>> futures = new LinkedHashMap<>();
+        List<TransferResult> results;
         int peakWaiting = 0;
         List<Integer> waitingSamples = new ArrayList<>();
         long startTime = System.nanoTime();
@@ -92,28 +99,35 @@ public class PoolBankDemo {
                     } else if (i % 100 == 2) {
                         amount = 50_001;
                     }
-                    dispatcher.submit(new TransferJob(i + 1L, from, to, amount));
+                    TransferJob job = new TransferJob(i + 1L, from, to, amount);
+                    futures.put(job.id(), dispatcher.submit(job));
                     int waiting = dispatcher.waiting();
                     peakWaiting = Math.max(peakWaiting, waiting);
                     if ((i + 1) % 250 == 0) {
                         waitingSamples.add(waiting);
                     }
                 }
+                results = TransferResultCollector.collect(futures, 1_000, output);
             } finally {
                 monitorTask.cancel(false);
             }
         }
         double elapsedMillis = (System.nanoTime() - startTime) / 1_000_000.0;
 
-        TransferStatistics statistics = bank.statistics();
+        long successful = results.stream().filter(result -> result.status() == TransferResultStatus.SUCCESS).count();
+        long rejected = results.stream().filter(result -> result.status() == TransferResultStatus.REJECTED).count();
+        long errors = results.stream().filter(result -> result.status() == TransferResultStatus.ERROR).count();
         double finalTotal = bank.totalBalance();
         output.println("=== DISPATCH REPORT ===");
         output.println("Mode: " + mode);
         output.println("Received: " + dispatcher.received());
         output.println("Submitted: " + dispatcher.submitted());
         output.println("Completed: " + dispatcher.completed());
-        output.println("Successful: " + statistics.successfulTransfers());
-        output.println("Failed: " + statistics.failedTransfers());
+        output.println("Results: " + results.size());
+        output.println("Successful: " + successful);
+        output.println("Failed: " + (rejected + errors));
+        output.println("Rejected: " + rejected);
+        output.println("Errors: " + errors);
         output.printf(Locale.ROOT, "Elapsed ms: %.3f%n", elapsedMillis);
         output.println("Unique workers: " + dispatcher.workerCount());
         output.println("Peak waiting: " + peakWaiting);

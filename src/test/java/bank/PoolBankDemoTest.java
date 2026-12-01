@@ -44,8 +44,11 @@ class PoolBankDemoTest {
         assertTrue(text.contains("Received: 1000"));
         assertTrue(text.contains("Submitted: 1000"));
         assertTrue(text.contains("Completed: 1000"));
+        assertTrue(text.contains("Results: 1000"));
         assertTrue(text.contains("Successful: 970"));
         assertTrue(text.contains("Failed: 30"));
+        assertTrue(text.contains("Rejected: 30"));
+        assertTrue(text.contains("Errors: 0"));
         assertTrue(text.contains("Initial total: 500000"));
         assertTrue(text.contains("Final total: 500000"));
         assertTrue(text.contains("Bank invariant: OK"));
