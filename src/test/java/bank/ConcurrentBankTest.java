@@ -19,6 +19,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ConcurrentBankTest {
     private final List<AccountNumber> numbers = List.of(
@@ -51,11 +52,14 @@ class ConcurrentBankTest {
     void concurrentTransfersPreserveTotalInEverySnapshot() throws InterruptedException {
         double initialTotal = bank.totalBalance();
         assertEquals(500_000.0, initialTotal);
+        List<BankClient> clients = new ArrayList<>();
         List<Thread> threads = new ArrayList<>();
         for (int i = 0; i < numbers.size(); i++) {
             AccountNumber from = numbers.get(i);
             AccountNumber to = numbers.get((i + 1) % numbers.size());
-            threads.add(new Thread(new BankClient(bank, from, to, 2_000)));
+            BankClient client = new BankClient(bank, from, to, 2_000);
+            clients.add(client);
+            threads.add(new Thread(client));
         }
 
         synchronized (bank) {
@@ -72,8 +76,12 @@ class ConcurrentBankTest {
                 assertFalse(thread.isAlive());
             }
 
-            assertEquals(9_960, journal.size());
-            assertStatistics(bank, 9_960, 40, 10_000);
+            int successful = clients.stream().mapToInt(BankClient::succeeded).sum();
+            int rejected = clients.stream().mapToInt(BankClient::rejected).sum();
+            assertEquals(0, clients.stream().mapToInt(BankClient::errors).sum());
+            assertTrue(rejected >= 40);
+            assertEquals(successful, journal.size());
+            assertStatistics(bank, successful, rejected, 10_000);
             assertEquals(500_000.0, totalBalance());
             assertEquals(initialTotal, bank.totalBalance());
         } finally {

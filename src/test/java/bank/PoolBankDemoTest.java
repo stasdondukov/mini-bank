@@ -49,6 +49,7 @@ class PoolBankDemoTest {
         assertTrue(text.contains("Failed: 30"));
         assertTrue(text.contains("Rejected: 30"));
         assertTrue(text.contains("Errors: 0"));
+        assertTrue(text.contains("Overload rejected: 0"));
         assertTrue(text.contains("Initial total: 500000"));
         assertTrue(text.contains("Final total: 500000"));
         assertTrue(text.contains("Bank invariant: OK"));
@@ -94,6 +95,30 @@ class PoolBankDemoTest {
     @Test
     void rejectsUnknownExecutorMode() {
         assertThrows(IllegalArgumentException.class, () -> PoolBankDemo.run("unknown", System.out));
+    }
+
+    @Test
+    @Timeout(15)
+    void boundedPoolReportsOverloadApartFromRejectedTransfers() {
+        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+        try (PrintStream output = new PrintStream(buffer, true, StandardCharsets.UTF_8)) {
+            PoolBankDemo.run("bounded", output);
+        }
+        String text = buffer.toString(StandardCharsets.UTF_8);
+        assertTrue(text.contains("Request 33 rejected: executor queue is full"));
+        assertTrue(text.contains("Received: 1000"));
+        assertTrue(text.contains("Submitted: 32"));
+        assertTrue(text.contains("Completed: 32"));
+        assertTrue(text.contains("Results: 32"));
+        assertTrue(text.contains("Successful: 29"));
+        assertTrue(text.contains("Failed: 3"));
+        assertTrue(text.contains("Rejected: 3"));
+        assertTrue(text.contains("Errors: 0"));
+        assertTrue(text.contains("Overload rejected: 968"));
+        assertTrue(text.contains("Peak waiting: 32"));
+        assertTrue(text.contains("Bank invariant: OK"));
+        assertTrue(text.contains("Executor terminated: true"));
+        assertTrue(text.contains("Scheduler terminated: true"));
     }
 
     @Test

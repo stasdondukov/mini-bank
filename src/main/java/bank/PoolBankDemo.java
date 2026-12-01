@@ -21,16 +21,22 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
 public class PoolBankDemo {
     private static final int REQUEST_COUNT = 1_000;
     private static final int WORKER_COUNT = 4;
+    private static final int BOUNDED_WORKER_COUNT = 2;
+    private static final int QUEUE_CAPACITY = 32;
     private static final long DEMO_DELAY_MILLIS = 12;
 
     public static void main(String[] args) {
@@ -79,6 +85,8 @@ public class PoolBankDemo {
         ScheduledFuture<?> monitorTask;
         Map<Long, Future<TransferResult>> futures = new LinkedHashMap<>();
         List<TransferResult> results;
+        boolean bounded = mode.equals("bounded");
+        int overloadRejected = 0;
         int peakWaiting = 0;
         List<Integer> waitingSamples = new ArrayList<>();
         long startTime = System.nanoTime();
@@ -87,25 +95,45 @@ public class PoolBankDemo {
                 new ScheduledBankMonitor(dispatcher, output), 0, 1, TimeUnit.SECONDS
             );
             try (executor) {
-                AccountNumber missing = new AccountNumber("9999999999");
-                for (int i = 0; i < REQUEST_COUNT; i++) {
-                    AccountNumber from = numbers.get(i % numbers.size());
-                    AccountNumber to = numbers.get((i + 1) % numbers.size());
-                    double amount = 100;
-                    if (i % 100 == 0) {
-                        amount = -10;
-                    } else if (i % 100 == 1) {
-                        to = missing;
-                    } else if (i % 100 == 2) {
-                        amount = 50_001;
+                CountDownLatch releaseWorkers = new CountDownLatch(1);
+                try {
+                    if (bounded) {
+                        for (int worker = 0; worker < BOUNDED_WORKER_COUNT; worker++) {
+                            executor.execute(() -> waitForSubmissionBurst(releaseWorkers));
+                        }
                     }
-                    TransferJob job = new TransferJob(i + 1L, from, to, amount);
-                    futures.put(job.id(), dispatcher.submit(job));
-                    int waiting = dispatcher.waiting();
-                    peakWaiting = Math.max(peakWaiting, waiting);
-                    if ((i + 1) % 250 == 0) {
-                        waitingSamples.add(waiting);
+                    AccountNumber missing = new AccountNumber("9999999999");
+                    for (int i = 0; i < REQUEST_COUNT; i++) {
+                        AccountNumber from = numbers.get(i % numbers.size());
+                        AccountNumber to = numbers.get((i + 1) % numbers.size());
+                        double amount = 100;
+                        if (i % 100 == 0) {
+                            amount = -10;
+                        } else if (i % 100 == 1) {
+                            to = missing;
+                        } else if (i % 100 == 2) {
+                            amount = 50_001;
+                        }
+                        TransferJob job = new TransferJob(i + 1L, from, to, amount);
+                        try {
+                            futures.put(job.id(), dispatcher.submit(job));
+                        } catch (RejectedExecutionException e) {
+                            if (!bounded || executor.isShutdown()) {
+                                throw e;
+                            }
+                            overloadRejected++;
+                            if (overloadRejected == 1) {
+                                output.printf("Request %d rejected: executor queue is full%n", job.id());
+                            }
+                        }
+                        int waiting = dispatcher.waiting();
+                        peakWaiting = Math.max(peakWaiting, waiting);
+                        if ((i + 1) % 250 == 0) {
+                            waitingSamples.add(waiting);
+                        }
                     }
+                } finally {
+                    releaseWorkers.countDown();
                 }
                 results = TransferResultCollector.collect(futures, 1_000, output);
             } finally {
@@ -128,6 +156,7 @@ public class PoolBankDemo {
         output.println("Failed: " + (rejected + errors));
         output.println("Rejected: " + rejected);
         output.println("Errors: " + errors);
+        output.println("Overload rejected: " + overloadRejected);
         output.printf(Locale.ROOT, "Elapsed ms: %.3f%n", elapsedMillis);
         output.println("Unique workers: " + dispatcher.workerCount());
         output.println("Peak waiting: " + peakWaiting);
@@ -144,7 +173,19 @@ public class PoolBankDemo {
             case "single" -> Executors.newSingleThreadExecutor();
             case "fixed" -> Executors.newFixedThreadPool(WORKER_COUNT);
             case "cached" -> Executors.newCachedThreadPool();
+            case "bounded" -> new ThreadPoolExecutor(
+                BOUNDED_WORKER_COUNT, BOUNDED_WORKER_COUNT, 0, TimeUnit.SECONDS,
+                new ArrayBlockingQueue<>(QUEUE_CAPACITY), new ThreadPoolExecutor.AbortPolicy()
+            );
             default -> throw new IllegalArgumentException("Unknown executor mode: " + mode);
         };
+    }
+
+    private static void waitForSubmissionBurst(CountDownLatch releaseWorkers) {
+        try {
+            releaseWorkers.await();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 }
