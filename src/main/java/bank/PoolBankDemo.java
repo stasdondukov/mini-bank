@@ -14,6 +14,7 @@ import bank.domain.NoCommission;
 import bank.ports.AccountRepository;
 
 import java.io.PrintStream;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
@@ -24,10 +25,15 @@ public class PoolBankDemo {
     private static final int WORKER_COUNT = 4;
 
     public static void main(String[] args) {
-        run(System.out);
+        String mode = args.length == 0 ? "fixed" : args[0];
+        run(mode, System.out);
     }
 
     static void run(PrintStream output) {
+        run("fixed", output);
+    }
+
+    static void run(String mode, PrintStream output) {
         List<AccountNumber> numbers = List.of(
             new AccountNumber("0000000001"),
             new AccountNumber("0000000002"),
@@ -51,8 +57,11 @@ public class PoolBankDemo {
         );
 
         double initialTotal = bank.totalBalance();
-        ExecutorService executor = Executors.newFixedThreadPool(WORKER_COUNT);
+        ExecutorService executor = createExecutor(mode);
         TransferDispatcher dispatcher = new TransferDispatcher(bank, executor, output);
+        int peakWaiting = 0;
+        List<Integer> waitingSamples = new ArrayList<>();
+        long startTime = System.nanoTime();
         try (executor) {
             AccountNumber missing = new AccountNumber("9999999999");
             for (int i = 0; i < REQUEST_COUNT; i++) {
@@ -67,19 +76,39 @@ public class PoolBankDemo {
                     amount = 50_001;
                 }
                 dispatcher.submit(new TransferJob(i + 1L, from, to, amount));
+                int waiting = dispatcher.waiting();
+                peakWaiting = Math.max(peakWaiting, waiting);
+                if ((i + 1) % 250 == 0) {
+                    waitingSamples.add(waiting);
+                }
             }
         }
+        double elapsedMillis = (System.nanoTime() - startTime) / 1_000_000.0;
 
         TransferStatistics statistics = bank.statistics();
         double finalTotal = bank.totalBalance();
         output.println("=== DISPATCH REPORT ===");
+        output.println("Mode: " + mode);
         output.println("Received: " + dispatcher.received());
         output.println("Submitted: " + dispatcher.submitted());
         output.println("Completed: " + statistics.totalAttempts());
         output.println("Successful: " + statistics.successfulTransfers());
         output.println("Failed: " + statistics.failedTransfers());
+        output.printf(Locale.ROOT, "Elapsed ms: %.3f%n", elapsedMillis);
+        output.println("Unique workers: " + dispatcher.workerCount());
+        output.println("Peak waiting: " + peakWaiting);
+        output.println("Waiting after 250/500/750/1000 submissions: " + waitingSamples);
         output.printf(Locale.ROOT, "Initial total: %.0f%nFinal total: %.0f%n", initialTotal, finalTotal);
         output.println("Bank invariant: " + (initialTotal == finalTotal ? "OK" : "ERROR"));
         output.println("Executor terminated: " + executor.isTerminated());
+    }
+
+    private static ExecutorService createExecutor(String mode) {
+        return switch (mode) {
+            case "single" -> Executors.newSingleThreadExecutor();
+            case "fixed" -> Executors.newFixedThreadPool(WORKER_COUNT);
+            case "cached" -> Executors.newCachedThreadPool();
+            default -> throw new IllegalArgumentException("Unknown executor mode: " + mode);
+        };
     }
 }

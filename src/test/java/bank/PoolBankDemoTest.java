@@ -2,6 +2,8 @@ package bank;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
@@ -12,6 +14,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PoolBankDemoTest {
@@ -50,5 +53,41 @@ class PoolBankDemoTest {
         assertTrue(text.contains("InvalidAmountException"));
         assertTrue(text.contains("Destination account not found"));
         assertTrue(text.contains("TransferLimitExceededException"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"single", "fixed", "cached"})
+    @Timeout(15)
+    void eachModeProcessesTheSameWorkload(String mode) {
+        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+        try (PrintStream output = new PrintStream(buffer, true, StandardCharsets.UTF_8)) {
+            PoolBankDemo.run(mode, output);
+        }
+        String text = buffer.toString(StandardCharsets.UTF_8);
+        assertTrue(text.contains("Mode: " + mode));
+        assertTrue(text.contains("Submitted: 1000"));
+        assertTrue(text.contains("Completed: 1000"));
+        assertTrue(text.contains("Successful: 970"));
+        assertTrue(text.contains("Failed: 30"));
+        assertTrue(text.contains("Bank invariant: OK"));
+        assertTrue(text.contains("Executor terminated: true"));
+
+        Matcher workers = Pattern.compile("Unique workers: (\\d+)").matcher(text);
+        assertTrue(workers.find());
+        int count = Integer.parseInt(workers.group(1));
+        if (mode.equals("single")) {
+            assertEquals(1, count);
+        } else if (mode.equals("fixed")) {
+            assertEquals(4, count);
+        } else {
+            assertTrue(count >= 1 && count <= 1_000);
+        }
+        assertTrue(Pattern.compile("Elapsed ms: \\d+\\.\\d+").matcher(text).find());
+        assertTrue(Pattern.compile("Peak waiting: \\d+").matcher(text).find());
+    }
+
+    @Test
+    void rejectsUnknownExecutorMode() {
+        assertThrows(IllegalArgumentException.class, () -> PoolBankDemo.run("unknown", System.out));
     }
 }

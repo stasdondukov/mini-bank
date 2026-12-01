@@ -3,6 +3,8 @@ package bank;
 import bank.application.TransferJob;
 
 import java.io.PrintStream;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -13,6 +15,7 @@ final class TransferDispatcher {
     private final AtomicInteger received = new AtomicInteger();
     private final AtomicInteger submitted = new AtomicInteger();
     private final AtomicInteger started = new AtomicInteger();
+    private final Set<String> workers = ConcurrentHashMap.newKeySet();
 
     TransferDispatcher(ConcurrentBank bank, ExecutorService executor, PrintStream output) {
         this.bank = bank;
@@ -27,8 +30,10 @@ final class TransferDispatcher {
     }
 
     private void execute(TransferJob job) {
+        String worker = Thread.currentThread().getName();
+        workers.add(worker);
         if (started.getAndIncrement() < 12) {
-            output.printf("Request %d worker=%s%n", job.id(), Thread.currentThread().getName());
+            output.printf("Request %d worker=%s%n", job.id(), worker);
         }
         try {
             bank.transfer(job.from(), job.to(), job.amount());
@@ -44,5 +49,13 @@ final class TransferDispatcher {
 
     int submitted() {
         return submitted.get();
+    }
+
+    int waiting() {
+        return Math.max(0, submitted.get() - started.get());
+    }
+
+    int workerCount() {
+        return workers.size();
     }
 }
