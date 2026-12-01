@@ -12,15 +12,19 @@ final class TransferDispatcher {
     private final ConcurrentBank bank;
     private final ExecutorService executor;
     private final PrintStream output;
+    private final long delayMillis;
     private final AtomicInteger received = new AtomicInteger();
     private final AtomicInteger submitted = new AtomicInteger();
     private final AtomicInteger started = new AtomicInteger();
+    private final AtomicInteger completed = new AtomicInteger();
     private final Set<String> workers = ConcurrentHashMap.newKeySet();
 
-    TransferDispatcher(ConcurrentBank bank, ExecutorService executor, PrintStream output) {
+    TransferDispatcher(ConcurrentBank bank, ExecutorService executor, PrintStream output,
+                       long delayMillis) {
         this.bank = bank;
         this.executor = executor;
         this.output = output;
+        this.delayMillis = delayMillis;
     }
 
     void submit(TransferJob job) {
@@ -40,6 +44,15 @@ final class TransferDispatcher {
         } catch (RuntimeException e) {
             output.printf("Request %d failed: %s: %s%n", job.id(),
                 e.getClass().getSimpleName(), e.getMessage());
+        } finally {
+            if (delayMillis > 0) {
+                try {
+                    Thread.sleep(delayMillis);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            completed.incrementAndGet();
         }
     }
 
@@ -53,6 +66,10 @@ final class TransferDispatcher {
 
     int waiting() {
         return Math.max(0, submitted.get() - started.get());
+    }
+
+    int completed() {
+        return completed.get();
     }
 
     int workerCount() {

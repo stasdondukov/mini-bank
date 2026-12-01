@@ -19,14 +19,19 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 
 public class PoolBankDemo {
     private static final int REQUEST_COUNT = 1_000;
     private static final int WORKER_COUNT = 4;
+    private static final long DEMO_DELAY_MILLIS = 12;
 
     public static void main(String[] args) {
         String mode = args.length == 0 ? "fixed" : args[0];
-        run(mode, System.out);
+        boolean monitorDemo = args.length > 1 && args[1].equals("--monitor-demo");
+        run(mode, monitorDemo, System.out);
     }
 
     static void run(PrintStream output) {
@@ -34,6 +39,10 @@ public class PoolBankDemo {
     }
 
     static void run(String mode, PrintStream output) {
+        run(mode, false, output);
+    }
+
+    static void run(String mode, boolean monitorDemo, PrintStream output) {
         List<AccountNumber> numbers = List.of(
             new AccountNumber("0000000001"),
             new AccountNumber("0000000002"),
@@ -58,29 +67,40 @@ public class PoolBankDemo {
 
         double initialTotal = bank.totalBalance();
         ExecutorService executor = createExecutor(mode);
-        TransferDispatcher dispatcher = new TransferDispatcher(bank, executor, output);
+        TransferDispatcher dispatcher = new TransferDispatcher(
+            bank, executor, output, monitorDemo ? DEMO_DELAY_MILLIS : 0
+        );
+        ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
+        ScheduledFuture<?> monitorTask;
         int peakWaiting = 0;
         List<Integer> waitingSamples = new ArrayList<>();
         long startTime = System.nanoTime();
-        try (executor) {
-            AccountNumber missing = new AccountNumber("9999999999");
-            for (int i = 0; i < REQUEST_COUNT; i++) {
-                AccountNumber from = numbers.get(i % numbers.size());
-                AccountNumber to = numbers.get((i + 1) % numbers.size());
-                double amount = 100;
-                if (i % 100 == 0) {
-                    amount = -10;
-                } else if (i % 100 == 1) {
-                    to = missing;
-                } else if (i % 100 == 2) {
-                    amount = 50_001;
+        try (scheduler) {
+            monitorTask = scheduler.scheduleAtFixedRate(
+                new ScheduledBankMonitor(dispatcher, output), 0, 1, TimeUnit.SECONDS
+            );
+            try (executor) {
+                AccountNumber missing = new AccountNumber("9999999999");
+                for (int i = 0; i < REQUEST_COUNT; i++) {
+                    AccountNumber from = numbers.get(i % numbers.size());
+                    AccountNumber to = numbers.get((i + 1) % numbers.size());
+                    double amount = 100;
+                    if (i % 100 == 0) {
+                        amount = -10;
+                    } else if (i % 100 == 1) {
+                        to = missing;
+                    } else if (i % 100 == 2) {
+                        amount = 50_001;
+                    }
+                    dispatcher.submit(new TransferJob(i + 1L, from, to, amount));
+                    int waiting = dispatcher.waiting();
+                    peakWaiting = Math.max(peakWaiting, waiting);
+                    if ((i + 1) % 250 == 0) {
+                        waitingSamples.add(waiting);
+                    }
                 }
-                dispatcher.submit(new TransferJob(i + 1L, from, to, amount));
-                int waiting = dispatcher.waiting();
-                peakWaiting = Math.max(peakWaiting, waiting);
-                if ((i + 1) % 250 == 0) {
-                    waitingSamples.add(waiting);
-                }
+            } finally {
+                monitorTask.cancel(false);
             }
         }
         double elapsedMillis = (System.nanoTime() - startTime) / 1_000_000.0;
@@ -91,7 +111,7 @@ public class PoolBankDemo {
         output.println("Mode: " + mode);
         output.println("Received: " + dispatcher.received());
         output.println("Submitted: " + dispatcher.submitted());
-        output.println("Completed: " + statistics.totalAttempts());
+        output.println("Completed: " + dispatcher.completed());
         output.println("Successful: " + statistics.successfulTransfers());
         output.println("Failed: " + statistics.failedTransfers());
         output.printf(Locale.ROOT, "Elapsed ms: %.3f%n", elapsedMillis);
@@ -101,6 +121,8 @@ public class PoolBankDemo {
         output.printf(Locale.ROOT, "Initial total: %.0f%nFinal total: %.0f%n", initialTotal, finalTotal);
         output.println("Bank invariant: " + (initialTotal == finalTotal ? "OK" : "ERROR"));
         output.println("Executor terminated: " + executor.isTerminated());
+        output.println("Monitor cancelled: " + monitorTask.isCancelled());
+        output.println("Scheduler terminated: " + scheduler.isTerminated());
     }
 
     private static ExecutorService createExecutor(String mode) {

@@ -50,6 +50,8 @@ class PoolBankDemoTest {
         assertTrue(text.contains("Final total: 500000"));
         assertTrue(text.contains("Bank invariant: OK"));
         assertTrue(text.contains("Executor terminated: true"));
+        assertTrue(text.contains("Monitor cancelled: true"));
+        assertTrue(text.contains("Scheduler terminated: true"));
         assertTrue(text.contains("InvalidAmountException"));
         assertTrue(text.contains("Destination account not found"));
         assertTrue(text.contains("TransferLimitExceededException"));
@@ -89,5 +91,38 @@ class PoolBankDemoTest {
     @Test
     void rejectsUnknownExecutorMode() {
         assertThrows(IllegalArgumentException.class, () -> PoolBankDemo.run("unknown", System.out));
+    }
+
+    @Test
+    @Timeout(15)
+    void scheduledMonitorReportsProgressAndTerminates() {
+        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+        try (PrintStream output = new PrintStream(buffer, true, StandardCharsets.UTF_8)) {
+            PoolBankDemo.run("fixed", true, output);
+        }
+        String text = buffer.toString(StandardCharsets.UTF_8);
+        Matcher reports = Pattern.compile(
+            "\\[POOL MONITOR\\] received=(\\d+) completed=(\\d+) waiting=(\\d+) invariant=pending"
+        ).matcher(text);
+        int count = 0;
+        int previousCompleted = 0;
+        boolean progressWhileRunning = false;
+        while (reports.find()) {
+            int completed = Integer.parseInt(reports.group(2));
+            assertTrue(completed >= previousCompleted);
+            if (completed > 0 && completed < 1_000) {
+                progressWhileRunning = true;
+            }
+            previousCompleted = completed;
+            count++;
+        }
+        assertTrue(count >= 3);
+        assertTrue(progressWhileRunning);
+        assertTrue(text.contains("Completed: 1000"));
+        assertTrue(text.contains("Bank invariant: OK"));
+        assertTrue(text.contains("Executor terminated: true"));
+        assertTrue(text.contains("Monitor cancelled: true"));
+        assertTrue(text.contains("Scheduler terminated: true"));
+        assertTrue(text.lastIndexOf("[POOL MONITOR]") < text.indexOf("=== DISPATCH REPORT ==="));
     }
 }
