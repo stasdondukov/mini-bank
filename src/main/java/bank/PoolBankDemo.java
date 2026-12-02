@@ -8,7 +8,6 @@ import bank.application.TransferApplicationService;
 import bank.application.TransferEventPublisher;
 import bank.application.TransferJob;
 import bank.application.TransferResult;
-import bank.application.TransferResultStatus;
 import bank.application.TransferService;
 import bank.domain.AccountNumber;
 import bank.domain.DebitAccount;
@@ -142,30 +141,27 @@ public class PoolBankDemo {
         }
         double elapsedMillis = (System.nanoTime() - startTime) / 1_000_000.0;
 
-        long successful = results.stream().filter(result -> result.status() == TransferResultStatus.SUCCESS).count();
-        long rejected = results.stream().filter(result -> result.status() == TransferResultStatus.REJECTED).count();
-        long errors = results.stream().filter(result -> result.status() == TransferResultStatus.ERROR).count();
-        double finalTotal = bank.totalBalance();
+        ExecutorService reportExecutor = Executors.newFixedThreadPool(2);
+        String report;
+        try (reportExecutor) {
+            report = DispatchReport.build(() -> results, bank::snapshot, initialTotal, reportExecutor).join();
+        }
+
         output.println("=== DISPATCH REPORT ===");
         output.println("Mode: " + mode);
         output.println("Received: " + dispatcher.received());
         output.println("Submitted: " + dispatcher.submitted());
         output.println("Completed: " + dispatcher.completed());
-        output.println("Results: " + results.size());
-        output.println("Successful: " + successful);
-        output.println("Failed: " + (rejected + errors));
-        output.println("Rejected: " + rejected);
-        output.println("Errors: " + errors);
         output.println("Overload rejected: " + overloadRejected);
         output.printf(Locale.ROOT, "Elapsed ms: %.3f%n", elapsedMillis);
         output.println("Unique workers: " + dispatcher.workerCount());
         output.println("Peak waiting: " + peakWaiting);
         output.println("Waiting after 250/500/750/1000 submissions: " + waitingSamples);
-        output.printf(Locale.ROOT, "Initial total: %.0f%nFinal total: %.0f%n", initialTotal, finalTotal);
-        output.println("Bank invariant: " + (initialTotal == finalTotal ? "OK" : "ERROR"));
+        output.print(report);
         output.println("Executor terminated: " + executor.isTerminated());
         output.println("Monitor cancelled: " + monitorTask.isCancelled());
         output.println("Scheduler terminated: " + scheduler.isTerminated());
+        output.println("Report executor terminated: " + reportExecutor.isTerminated());
     }
 
     private static ExecutorService createExecutor(String mode) {

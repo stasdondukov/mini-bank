@@ -51,11 +51,14 @@ class PoolBankDemoTest {
         assertTrue(text.contains("Errors: 0"));
         assertTrue(text.contains("Overload rejected: 0"));
         assertTrue(text.contains("Initial total: 500000"));
+        assertTrue(text.contains("Report status: COMPLETE"));
+        assertTrue(text.contains("Accounts: 5"));
         assertTrue(text.contains("Final total: 500000"));
         assertTrue(text.contains("Bank invariant: OK"));
         assertTrue(text.contains("Executor terminated: true"));
         assertTrue(text.contains("Monitor cancelled: true"));
         assertTrue(text.contains("Scheduler terminated: true"));
+        assertTrue(text.contains("Report executor terminated: true"));
         assertTrue(text.contains("InvalidAmountException"));
         assertTrue(text.contains("Destination account not found"));
         assertTrue(text.contains("TransferLimitExceededException"));
