@@ -28,7 +28,7 @@ public class AccountService {
         if (account == null) {
             throw new IllegalArgumentException("Account must not be null");
         }
-        accounts.save(account);
+        accounts.create(account);
     }
 
     public Optional<BankAccount> find(AccountNumber number) {

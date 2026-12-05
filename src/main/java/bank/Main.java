@@ -25,6 +25,11 @@ import bank.ports.NotificationService;
 public class Main {
 
     public static void main(String[] args) {
+        if (args.length > 0 && args[0].equals("--jdbc")) {
+            JdbcAccountCommands.run(args);
+            return;
+        }
+
         CommissionPolicy noCommission = amount -> 0.0;
         NotificationService notification = new LoggingNotificationDecorator(new ConsoleNotificationAdapter());
         TransferEventPublisher events = new TransferEventPublisher();
