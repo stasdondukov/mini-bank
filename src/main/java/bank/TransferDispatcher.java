@@ -44,6 +44,10 @@ final class TransferDispatcher {
         return future;
     }
 
+    void stopAccepting() {
+        executor.shutdown();
+    }
+
     private TransferResult execute(TransferJob job) {
         String worker = Thread.currentThread().getName();
         workers.add(worker);

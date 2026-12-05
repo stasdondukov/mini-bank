@@ -89,11 +89,11 @@ public class PoolBankDemo {
         int peakWaiting = 0;
         List<Integer> waitingSamples = new ArrayList<>();
         long startTime = System.nanoTime();
-        try (scheduler) {
+        try (scheduler; executor) {
             monitorTask = scheduler.scheduleAtFixedRate(
                 new ScheduledBankMonitor(dispatcher, output), 0, 1, TimeUnit.SECONDS
             );
-            try (executor) {
+            try {
                 CountDownLatch releaseWorkers = new CountDownLatch(1);
                 try {
                     if (bounded) {
@@ -133,6 +133,7 @@ public class PoolBankDemo {
                     }
                 } finally {
                     releaseWorkers.countDown();
+                    dispatcher.stopAccepting();
                 }
                 results = TransferResultCollector.collect(futures, 1_000, output);
             } finally {
@@ -162,6 +163,13 @@ public class PoolBankDemo {
         output.println("Monitor cancelled: " + monitorTask.isCancelled());
         output.println("Scheduler terminated: " + scheduler.isTerminated());
         output.println("Report executor terminated: " + reportExecutor.isTerminated());
+        boolean allRequestsAccountedFor = dispatcher.received() == dispatcher.submitted() + overloadRejected
+            && dispatcher.submitted() == dispatcher.completed()
+            && dispatcher.completed() == results.size();
+        boolean allExecutorsTerminated = executor.isTerminated() && scheduler.isTerminated()
+            && reportExecutor.isTerminated();
+        output.println("All requests accounted for: " + allRequestsAccountedFor);
+        output.println("All executors terminated: " + allExecutorsTerminated);
     }
 
     private static ExecutorService createExecutor(String mode) {

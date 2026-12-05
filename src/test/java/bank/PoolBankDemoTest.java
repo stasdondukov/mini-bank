@@ -59,6 +59,8 @@ class PoolBankDemoTest {
         assertTrue(text.contains("Monitor cancelled: true"));
         assertTrue(text.contains("Scheduler terminated: true"));
         assertTrue(text.contains("Report executor terminated: true"));
+        assertTrue(text.contains("All requests accounted for: true"));
+        assertTrue(text.contains("All executors terminated: true"));
         assertTrue(text.contains("InvalidAmountException"));
         assertTrue(text.contains("Destination account not found"));
         assertTrue(text.contains("TransferLimitExceededException"));
@@ -121,7 +123,10 @@ class PoolBankDemoTest {
         assertTrue(text.contains("Peak waiting: 32"));
         assertTrue(text.contains("Bank invariant: OK"));
         assertTrue(text.contains("Executor terminated: true"));
+        assertTrue(text.contains("Monitor cancelled: true"));
         assertTrue(text.contains("Scheduler terminated: true"));
+        assertTrue(text.contains("All requests accounted for: true"));
+        assertTrue(text.contains("All executors terminated: true"));
     }
 
     @Test

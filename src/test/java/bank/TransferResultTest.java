@@ -26,17 +26,19 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.FutureTask;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class TransferResultTest {
     @Test
     @Timeout(10)
-    void collectsOneResultPerAcceptedJobIncludingTechnicalFailure() {
+    void stopsAcceptingJobsAndCollectsEveryAcceptedResultIncludingTechnicalFailure() {
         AccountNumber from = new AccountNumber("0000000001");
         AccountNumber to = new AccountNumber("0000000002");
         InMemoryAccountRepository accounts = new InMemoryAccountRepository();
@@ -78,6 +80,9 @@ class TransferResultTest {
             for (TransferJob job : jobs) {
                 futures.put(job.id(), dispatcher.submit(job));
             }
+            dispatcher.stopAccepting();
+            assertThrows(RejectedExecutionException.class,
+                () -> dispatcher.submit(new TransferJob(8, from, to, 100)));
             results = TransferResultCollector.collect(futures, 1_000, output);
             assertEquals(jobs.size(), dispatcher.submitted());
             assertEquals(jobs.size(), dispatcher.completed());
