@@ -8,12 +8,16 @@ import bank.domain.AccountType;
 import bank.domain.BankAccount;
 import bank.domain.DefaultAccountFactory;
 
+import java.math.BigDecimal;
+
 final class JdbcAccountCommands {
     private static final String USAGE = """
         Usage:
           Main --jdbc open <DEBIT|SAVINGS|CREDIT> <number> <owner> <balance>
           Main --jdbc find <number>
           Main --jdbc list
+          Main --jdbc deposit <number> <amount>
+          Main --jdbc withdraw <number> <amount>
           Main --jdbc close <number>
         """;
 
@@ -29,7 +33,7 @@ final class JdbcAccountCommands {
             case "open" -> {
                 requireLength(args, 6);
                 BankAccount account = new DefaultAccountFactory().create(
-                    AccountType.valueOf(args[2]), new AccountNumber(args[3]), args[4], Double.parseDouble(args[5])
+                    AccountType.valueOf(args[2]), new AccountNumber(args[3]), args[4], new BigDecimal(args[5])
                 );
                 accounts.open(account);
                 System.out.println("Account opened: " + account.getId().value());
@@ -43,6 +47,17 @@ final class JdbcAccountCommands {
             case "list" -> {
                 requireLength(args, 2);
                 accounts.sortedByNumber().forEach(System.out::println);
+            }
+            case "deposit", "withdraw" -> {
+                requireLength(args, 4);
+                AccountNumber number = new AccountNumber(args[2]);
+                BigDecimal amount = new BigDecimal(args[3]);
+                if (args[1].equals("deposit")) {
+                    accounts.deposit(number, amount);
+                } else {
+                    accounts.withdraw(number, amount);
+                }
+                accounts.find(number).ifPresent(System.out::println);
             }
             case "close" -> {
                 requireLength(args, 3);

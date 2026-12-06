@@ -3,13 +3,16 @@ package bank.application;
 import bank.domain.AccountNumber;
 import bank.domain.BankAccount;
 import bank.domain.DebitAccount;
+import bank.domain.Money;
 import bank.ports.AccountRepository;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.BiConsumer;
 import java.util.function.Predicate;
 
 public class AccountService {
@@ -33,6 +36,37 @@ public class AccountService {
 
     public Optional<BankAccount> find(AccountNumber number) {
         return accounts.findById(number);
+    }
+
+    public void deposit(AccountNumber number, double amount) {
+        deposit(number, decimalAmount(amount));
+    }
+
+    public void deposit(AccountNumber number, BigDecimal amount) {
+        changeBalance(number, amount, BankAccount::deposit);
+    }
+
+    public void withdraw(AccountNumber number, double amount) {
+        withdraw(number, decimalAmount(amount));
+    }
+
+    public void withdraw(AccountNumber number, BigDecimal amount) {
+        changeBalance(number, amount, BankAccount::withdraw);
+    }
+
+    private static BigDecimal decimalAmount(double amount) {
+        if (!Double.isFinite(amount)) {
+            throw new IllegalArgumentException("Amount must be finite");
+        }
+        return BigDecimal.valueOf(amount);
+    }
+
+    private void changeBalance(AccountNumber number, BigDecimal amount, BiConsumer<BankAccount, BigDecimal> operation) {
+        Money.requireCentPrecision(amount);
+        BankAccount account = find(number)
+            .orElseThrow(() -> new IllegalArgumentException("Account not found or closed: " + number));
+        operation.accept(account, amount);
+        accounts.save(account);
     }
 
     public boolean close(AccountNumber number) {

@@ -1,5 +1,7 @@
 package bank.domain;
 
+import java.math.BigDecimal;
+
 public class DebitAccount extends BankAccount {
 
     public DebitAccount(AccountNumber number, String owner, double initialBalance) {
@@ -10,8 +12,12 @@ public class DebitAccount extends BankAccount {
         super(number, owner, initialBalance);
     }
 
+    public DebitAccount(AccountNumber number, String owner, BigDecimal initialBalance) {
+        super(number, owner, initialBalance);
+    }
+
     @Override
-    protected double getAvailableAmount() {
-        return getBalance();
+    protected BigDecimal getAvailableAmount() {
+        return getBalanceDecimal();
     }
 }

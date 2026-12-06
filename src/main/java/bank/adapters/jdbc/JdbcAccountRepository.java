@@ -5,12 +5,12 @@ import bank.domain.AccountType;
 import bank.domain.BankAccount;
 import bank.domain.CreditAccount;
 import bank.domain.DebitAccount;
+import bank.domain.Money;
 import bank.domain.SavingsAccount;
 import bank.ports.AccountRepository;
 
 import javax.sql.DataSource;
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -111,18 +111,18 @@ public final class JdbcAccountRepository implements AccountRepository {
              PreparedStatement query = connection.prepareStatement(sql)) {
             query.setString(1, number);
             query.setString(2, account.getOwner());
-            query.setBigDecimal(4, money(account.getBalance()));
+            query.setBigDecimal(4, Money.requireCentPrecision(account.getBalanceDecimal()));
             query.setNull(5, Types.NUMERIC);
             query.setNull(6, Types.NUMERIC);
             switch (account) {
                 case DebitAccount debit -> query.setString(3, AccountType.DEBIT.name());
                 case SavingsAccount savings -> {
                     query.setString(3, AccountType.SAVINGS.name());
-                    query.setBigDecimal(5, money(savings.getMinimumBalance()));
+                    query.setBigDecimal(5, Money.requireCentPrecision(savings.getMinimumBalanceDecimal()));
                 }
                 case CreditAccount credit -> {
                     query.setString(3, AccountType.CREDIT.name());
-                    query.setBigDecimal(6, money(credit.getCreditLimit()));
+                    query.setBigDecimal(6, Money.requireCentPrecision(credit.getCreditLimitDecimal()));
                 }
                 default -> throw new IllegalArgumentException("Unsupported account type");
             }
@@ -140,27 +140,11 @@ public final class JdbcAccountRepository implements AccountRepository {
     private static BankAccount readAccount(ResultSet result) throws SQLException {
         AccountNumber number = new AccountNumber(result.getString("account_number"));
         String owner = result.getString("owner");
-        double balance = readMoney(result, "balance");
+        BigDecimal balance = result.getBigDecimal("balance");
         return switch (AccountType.valueOf(result.getString("account_type"))) {
             case DEBIT -> new DebitAccount(number, owner, balance);
-            case SAVINGS -> new SavingsAccount(number, owner, balance, readMoney(result, "minimum_balance"));
-            case CREDIT -> CreditAccount.restore(number, owner, balance, readMoney(result, "credit_limit"));
+            case SAVINGS -> new SavingsAccount(number, owner, balance, result.getBigDecimal("minimum_balance"));
+            case CREDIT -> CreditAccount.restore(number, owner, balance, result.getBigDecimal("credit_limit"));
         };
-    }
-
-    private static BigDecimal money(double value) {
-        if (!Double.isFinite(value)) {
-            throw new IllegalArgumentException("Money must be finite");
-        }
-        return BigDecimal.valueOf(value).setScale(2, RoundingMode.HALF_UP);
-    }
-
-    private static double readMoney(ResultSet result, String column) throws SQLException {
-        BigDecimal value = result.getBigDecimal(column);
-        double amount = value.doubleValue();
-        if (BigDecimal.valueOf(amount).compareTo(value) != 0) {
-            throw new AccountStorageException("Stored " + column + " cannot be represented by the account model");
-        }
-        return amount;
     }
 }
