@@ -38,10 +38,15 @@ public class TransferService {
 
     public TransferService(CommissionPolicy commissionPolicy, TransferEventPublisher events,
                            BlockedAccountRegistry blockedAccounts, TransactionJournal journal) {
-        this(commissionPolicy, events, blockedAccounts, journal, null);
+        this(commissionPolicy, events, blockedAccounts, Objects.requireNonNull(journal), null);
     }
 
     public TransferService(CommissionPolicy commissionPolicy, TransferEventPublisher events,
+                           BlockedAccountRegistry blockedAccounts, TransferUnitOfWork unitOfWork) {
+        this(commissionPolicy, events, blockedAccounts, null, Objects.requireNonNull(unitOfWork));
+    }
+
+    private TransferService(CommissionPolicy commissionPolicy, TransferEventPublisher events,
                            BlockedAccountRegistry blockedAccounts, TransactionJournal journal,
                            TransferUnitOfWork unitOfWork) {
         this.commissionPolicy = commissionPolicy;
@@ -56,6 +61,9 @@ public class TransferService {
     }
 
     public void transfer(BankAccount from, BankAccount to, double amount) {
+        if (journal == null) {
+            throw new IllegalStateException("Transfer accounts by number when using persistent storage");
+        }
         validateTransfer(from, to, decimalAmount(amount));
         from.transferTo(to, amount, commissionPolicy.calculate(amount));
         events.publish(recordSuccess(from.getNumber(), to.getNumber(), amount));
@@ -72,7 +80,7 @@ public class TransferService {
             throw new IllegalStateException("Transfer unit of work is not configured");
         }
         Money.requireCentPrecision(amount);
-        unitOfWork.execute(from, to, (source, destination) -> {
+        Transaction transaction = unitOfWork.execute(from, to, amount, (source, destination) -> {
             validateTransfer(source, destination, amount);
             double commission = commissionPolicy.calculate(amount.doubleValue());
             if (!Double.isFinite(commission) || commission < 0) {
@@ -81,7 +89,6 @@ public class TransferService {
             BigDecimal roundedCommission = BigDecimal.valueOf(commission).setScale(2, RoundingMode.HALF_UP);
             source.transferTo(destination, amount, roundedCommission);
         });
-        Transaction transaction = recordSuccess(from, to, amount.doubleValue());
         try {
             events.publish(transaction);
         } catch (RuntimeException failure) {

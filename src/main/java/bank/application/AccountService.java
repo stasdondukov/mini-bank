@@ -4,6 +4,7 @@ import bank.domain.AccountNumber;
 import bank.domain.BankAccount;
 import bank.domain.DebitAccount;
 import bank.domain.Money;
+import bank.domain.TransactionType;
 import bank.ports.AccountRepository;
 
 import java.math.BigDecimal;
@@ -43,7 +44,7 @@ public class AccountService {
     }
 
     public void deposit(AccountNumber number, BigDecimal amount) {
-        changeBalance(number, amount, BankAccount::deposit);
+        changeBalance(number, TransactionType.DEPOSIT, amount, BankAccount::deposit);
     }
 
     public void withdraw(AccountNumber number, double amount) {
@@ -51,7 +52,7 @@ public class AccountService {
     }
 
     public void withdraw(AccountNumber number, BigDecimal amount) {
-        changeBalance(number, amount, BankAccount::withdraw);
+        changeBalance(number, TransactionType.WITHDRAWAL, amount, BankAccount::withdraw);
     }
 
     private static BigDecimal decimalAmount(double amount) {
@@ -61,12 +62,10 @@ public class AccountService {
         return BigDecimal.valueOf(amount);
     }
 
-    private void changeBalance(AccountNumber number, BigDecimal amount, BiConsumer<BankAccount, BigDecimal> operation) {
+    private void changeBalance(AccountNumber number, TransactionType type, BigDecimal amount,
+                               BiConsumer<BankAccount, BigDecimal> operation) {
         Money.requireCentPrecision(amount);
-        BankAccount account = find(number)
-            .orElseThrow(() -> new IllegalArgumentException("Account not found or closed: " + number));
-        operation.accept(account, amount);
-        accounts.save(account);
+        accounts.changeBalance(number, type, amount, operation);
     }
 
     public boolean close(AccountNumber number) {

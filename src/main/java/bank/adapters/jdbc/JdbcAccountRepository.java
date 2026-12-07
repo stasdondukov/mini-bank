@@ -7,6 +7,7 @@ import bank.domain.CreditAccount;
 import bank.domain.DebitAccount;
 import bank.domain.Money;
 import bank.domain.SavingsAccount;
+import bank.domain.TransactionType;
 import bank.ports.AccountRepository;
 
 import javax.sql.DataSource;
@@ -19,12 +20,15 @@ import java.sql.Types;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.BiConsumer;
 
 public final class JdbcAccountRepository implements AccountRepository {
-    static final String SELECT_OPEN = """
+    private static final String SELECT_OPEN = """
         SELECT account_number, owner, account_type, balance, minimum_balance, credit_limit
         FROM accounts WHERE NOT closed
         """;
+    static final String LOCK_ACCOUNT = SELECT_OPEN + "AND account_number = ? FOR UPDATE";
+    static final String UPDATE_BALANCE = "UPDATE accounts SET balance = ? WHERE account_number = ? AND NOT closed";
     private static final String INSERT = """
         INSERT INTO accounts (account_number, owner, account_type, balance, minimum_balance, credit_limit)
         VALUES (?, ?, ?, ?, ?, ?)
@@ -98,6 +102,49 @@ public final class JdbcAccountRepository implements AccountRepository {
         }
     }
 
+    @Override
+    public void changeBalance(AccountNumber number, TransactionType type, BigDecimal amount,
+                              BiConsumer<BankAccount, BigDecimal> operation) {
+        if (type != TransactionType.DEPOSIT && type != TransactionType.WITHDRAWAL) {
+            throw new IllegalArgumentException("Expected a deposit or withdrawal");
+        }
+        JdbcTransactions.execute(dataSource, "Could not change account balance", connection -> {
+            BankAccount account;
+            try (PreparedStatement query = connection.prepareStatement(LOCK_ACCOUNT)) {
+                account = lockAccount(query, number);
+            }
+            operation.accept(account, amount);
+            try (PreparedStatement update = connection.prepareStatement(UPDATE_BALANCE)) {
+                saveBalance(update, account);
+            }
+            AccountNumber source = type == TransactionType.WITHDRAWAL ? number : null;
+            AccountNumber destination = type == TransactionType.DEPOSIT ? number : null;
+            JdbcTransactionJournal.addSuccess(connection, type, source, destination, amount);
+            return null;
+        });
+    }
+
+    static BankAccount lockAccount(PreparedStatement query, AccountNumber number) throws SQLException {
+        if (number == null) {
+            throw new IllegalArgumentException("Account not found or closed: null");
+        }
+        query.setString(1, number.value());
+        try (ResultSet result = query.executeQuery()) {
+            if (!result.next()) {
+                throw new IllegalArgumentException("Account not found or closed: " + number.value());
+            }
+            return readAccount(result);
+        }
+    }
+
+    static void saveBalance(PreparedStatement update, BankAccount account) throws SQLException {
+        update.setBigDecimal(1, Money.requireCentPrecision(account.getBalanceDecimal()));
+        update.setString(2, account.getNumber().value());
+        if (update.executeUpdate() != 1) {
+            throw new AccountStorageException("Could not update account " + account.getNumber().value());
+        }
+    }
+
     private void write(BankAccount account, String sql) {
         if (account == null) {
             throw new IllegalArgumentException("Value must not be null");
@@ -137,7 +184,7 @@ public final class JdbcAccountRepository implements AccountRepository {
         }
     }
 
-    static BankAccount readAccount(ResultSet result) throws SQLException {
+    private static BankAccount readAccount(ResultSet result) throws SQLException {
         AccountNumber number = new AccountNumber(result.getString("account_number"));
         String owner = result.getString("owner");
         BigDecimal balance = result.getBigDecimal("balance");

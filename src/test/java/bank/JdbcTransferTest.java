@@ -2,10 +2,12 @@ package bank;
 
 import bank.adapters.jdbc.AccountStorageException;
 import bank.adapters.jdbc.JdbcAccountRepository;
+import bank.adapters.jdbc.JdbcTransactionJournal;
 import bank.adapters.jdbc.JdbcTransferUnitOfWork;
 import bank.adapters.jdbc.PostgresConnections;
+import bank.application.AccountService;
+import bank.application.BankReports;
 import bank.application.BlockedAccountRegistry;
-import bank.application.TransactionJournal;
 import bank.application.TransferEventPublisher;
 import bank.application.TransferService;
 import bank.domain.AccountNumber;
@@ -14,6 +16,9 @@ import bank.domain.InsufficientFundsException;
 import bank.domain.InvalidTransferException;
 import bank.domain.NoCommission;
 import bank.domain.PercentCommission;
+import bank.domain.Transaction;
+import bank.domain.TransactionStatus;
+import bank.domain.TransactionType;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -23,6 +28,7 @@ import org.postgresql.ds.PGSimpleDataSource;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -37,7 +43,7 @@ class JdbcTransferTest {
     private String schema;
     private PGSimpleDataSource database;
     private PGSimpleDataSource scoped;
-    private TransactionJournal journal;
+    private JdbcTransactionJournal journal;
     private TransferEventPublisher events;
     private AtomicInteger published;
 
@@ -57,7 +63,7 @@ class JdbcTransferTest {
         var accounts = new JdbcAccountRepository(scoped);
         accounts.create(new DebitAccount(A, "Ivan", 1000));
         accounts.create(new DebitAccount(B, "Anna", 500));
-        journal = new TransactionJournal();
+        journal = new JdbcTransactionJournal(scoped);
         events = new TransferEventPublisher();
         published = new AtomicInteger();
         events.subscribe(transaction -> published.incrementAndGet());
@@ -77,13 +83,14 @@ class JdbcTransferTest {
         events.subscribe(transaction -> {
             try {
                 assertBalances("900.00", "600.00");
+                assertEquals(List.of(transaction), journal.findAll());
             } catch (SQLException failure) {
                 throw new AssertionError(failure);
             }
         });
         service(() -> {}).transfer(A, B, 100);
         assertBalances("900.00", "600.00");
-        assertEquals(1, journal.size());
+        assertEquals(1, journal.findAll().size());
         assertEquals(1, published.get());
     }
 
@@ -104,7 +111,7 @@ class JdbcTransferTest {
     @Test
     void roundsCommissionToCentsBeforeDebiting() throws SQLException {
         var transfers = new TransferService(new PercentCommission(1), events, new BlockedAccountRegistry(),
-            journal, new JdbcTransferUnitOfWork(scoped));
+            new JdbcTransferUnitOfWork(scoped));
 
         transfers.transfer(A, B, new BigDecimal("1.50"));
 
@@ -119,7 +126,7 @@ class JdbcTransferTest {
         assertDoesNotThrow(() -> service(() -> {}).transfer(A, B, 100));
 
         assertBalances("900.00", "600.00");
-        assertEquals(1, journal.size());
+        assertEquals(1, journal.findAll().size());
         assertEquals(2, published.get());
     }
 
@@ -170,14 +177,79 @@ class JdbcTransferTest {
         assertRejected();
     }
 
+    @Test
+    void readsAllOperationsAndFiltersHistoryByEitherAccount() {
+        var accounts = new AccountService(new JdbcAccountRepository(scoped));
+        accounts.open(new DebitAccount(UNKNOWN, "Petr", 0));
+        accounts.deposit(A, new BigDecimal("200.01"));
+        accounts.withdraw(A, new BigDecimal("100.02"));
+        service(() -> {}).transfer(A, B, new BigDecimal("50.03"));
+        accounts.deposit(UNKNOWN, new BigDecimal("4.00"));
+
+        var reopened = new JdbcTransactionJournal(scoped);
+        List<Transaction> history = reopened.findAll();
+        assertEquals(List.of(1L, 2L, 3L, 4L), history.stream().map(Transaction::id).toList());
+        assertEquals(List.of(TransactionType.DEPOSIT, TransactionType.WITHDRAWAL, TransactionType.TRANSFER,
+            TransactionType.DEPOSIT), history.stream().map(Transaction::type).toList());
+        assertTrue(history.stream().allMatch(tx -> tx.createdAt() != null && tx.status() == TransactionStatus.SUCCESS));
+        assertNull(history.get(0).source());
+        assertEquals(A, history.get(0).recipient());
+        assertEquals(A, history.get(1).source());
+        assertNull(history.get(1).recipient());
+        assertEquals(A, history.get(2).source());
+        assertEquals(B, history.get(2).recipient());
+        assertEquals(history.subList(0, 3), reopened.findByAccount(A));
+        assertEquals(List.of(history.get(2)), reopened.findByAccount(B));
+        assertEquals(List.of(history.get(3)), reopened.findByAccount(UNKNOWN));
+        assertTrue(reopened.findByAccount(new AccountNumber("9999999999")).isEmpty());
+        assertEquals(new BigDecimal("354.06"), new BankReports().totalAmount(history));
+        assertEquals(new BigDecimal("350.06"), new BankReports().totalAmount(reopened.findByAccount(A)));
+
+        assertTrue(accounts.close(A));
+        assertEquals(history.subList(0, 3), reopened.findByAccount(A));
+    }
+
+    @Test
+    void rollsBackBothBalancesWhenTheJournalRejectsTheTransfer() throws SQLException {
+        rejectJournalRecords();
+
+        var failure = assertThrows(AccountStorageException.class, () -> service(() -> {}).transfer(A, B, 100));
+
+        assertJournalConstraint(failure);
+        assertRejected();
+    }
+
+    @Test
+    void rollsBackSingleAccountOperationsWhenTheJournalRejectsThem() throws SQLException {
+        rejectJournalRecords();
+        var accounts = new AccountService(new JdbcAccountRepository(scoped));
+
+        assertJournalConstraint(assertThrows(AccountStorageException.class, () -> accounts.deposit(A, 100)));
+        assertRejected();
+        assertJournalConstraint(assertThrows(AccountStorageException.class, () -> accounts.withdraw(A, 100)));
+        assertRejected();
+    }
+
+    private void rejectJournalRecords() throws SQLException {
+        try (var connection = scoped.getConnection(); var command = connection.createStatement()) {
+            command.execute("ALTER TABLE transactions ADD CONSTRAINT reject_journal_insert CHECK (FALSE)");
+        }
+    }
+
+    private void assertJournalConstraint(AccountStorageException failure) {
+        var cause = assertInstanceOf(SQLException.class, failure.getCause());
+        assertEquals("23514", cause.getSQLState());
+        assertTrue(cause.getMessage().contains("reject_journal_insert"));
+    }
+
     private TransferService service(Runnable afterDebit) {
-        return new TransferService(new NoCommission(), events, new BlockedAccountRegistry(), journal,
+        return new TransferService(new NoCommission(), events, new BlockedAccountRegistry(),
             new JdbcTransferUnitOfWork(scoped, afterDebit));
     }
 
     private void assertRejected() throws SQLException {
         assertBalances("1000.00", "500.00");
-        assertEquals(0, journal.size());
+        assertTrue(journal.findAll().isEmpty());
         assertEquals(0, published.get());
     }
 
