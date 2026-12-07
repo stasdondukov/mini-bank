@@ -21,7 +21,7 @@ import java.util.List;
 import java.util.Optional;
 
 public final class JdbcAccountRepository implements AccountRepository {
-    private static final String SELECT_OPEN = """
+    static final String SELECT_OPEN = """
         SELECT account_number, owner, account_type, balance, minimum_balance, credit_limit
         FROM accounts WHERE NOT closed
         """;
@@ -137,7 +137,7 @@ public final class JdbcAccountRepository implements AccountRepository {
         }
     }
 
-    private static BankAccount readAccount(ResultSet result) throws SQLException {
+    static BankAccount readAccount(ResultSet result) throws SQLException {
         AccountNumber number = new AccountNumber(result.getString("account_number"));
         String owner = result.getString("owner");
         BigDecimal balance = result.getBigDecimal("balance");

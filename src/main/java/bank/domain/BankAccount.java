@@ -68,35 +68,47 @@ public abstract class BankAccount implements Identifiable<AccountNumber> {
     }
 
     public void transferTo(BankAccount destination, double amount, double commission) {
+        transferWithLocks(destination, () -> {
+            withdraw(amount + commission);
+            destination.deposit(amount);
+        });
+    }
+
+    public void transferTo(BankAccount destination, BigDecimal amount, BigDecimal commission) {
+        transferWithLocks(destination, () -> {
+            withdraw(amount.add(commission));
+            destination.deposit(amount);
+        });
+    }
+
+    private void transferWithLocks(BankAccount destination, Runnable operation) {
         Objects.requireNonNull(destination);
         int order = LOCK_ORDER.compare(this, destination);
 
         if (order == 0 && this != destination) {
             synchronized (EQUAL_ORDER_LOCK) {
-                transferWithLocks(destination, amount, commission, true);
+                transferWithLocks(destination, operation, true);
             }
         } else {
-            transferWithLocks(destination, amount, commission, order <= 0);
+            transferWithLocks(destination, operation, order <= 0);
         }
     }
 
-    private void transferWithLocks(BankAccount destination, double amount, double commission,
-                                   boolean sourceFirst) {
+    private void transferWithLocks(BankAccount destination, Runnable operation, boolean sourceFirst) {
         BankAccount first = sourceFirst ? this : destination;
         BankAccount second = sourceFirst ? destination : this;
         synchronized (first) {
             synchronized (second) {
-                transferLocked(destination, amount, commission);
+                transferLocked(destination, operation);
             }
         }
     }
 
-    private void transferLocked(BankAccount destination, double amount, double commission) {
+    private void transferLocked(BankAccount destination, Runnable operation) {
         Number sourceBalance = balance;
         Number destinationBalance = destination.balance;
         try {
-            withdraw(amount + commission);
-            destination.deposit(amount);
+            operation.run();
         } catch (RuntimeException exception) {
             balance = sourceBalance;
             destination.balance = destinationBalance;
