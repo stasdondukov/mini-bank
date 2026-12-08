@@ -4,6 +4,8 @@ import bank.adapters.jdbc.JdbcAccountRepository;
 import bank.adapters.jdbc.JdbcTransactionJournal;
 import bank.adapters.jdbc.JdbcTransferUnitOfWork;
 import bank.adapters.jdbc.PostgresConnections;
+import bank.adapters.jpa.JpaAccountRepository;
+import bank.adapters.jpa.JpaPersistence;
 import bank.application.AccountService;
 import bank.application.BankReports;
 import bank.application.BlockedAccountRegistry;
@@ -21,29 +23,44 @@ import javax.sql.DataSource;
 import java.math.BigDecimal;
 import java.util.List;
 
-final class JdbcAccountCommands {
+final class PersistentAccountCommands {
     private static final String USAGE = """
-        Usage:
-          Main --jdbc open <DEBIT|SAVINGS|CREDIT> <number> <owner> <balance>
-          Main --jdbc find <number>
-          Main --jdbc list
-          Main --jdbc deposit <number> <amount>
-          Main --jdbc withdraw <number> <amount>
-          Main --jdbc transfer <from> <to> <amount>
-          Main --jdbc history [number]
-          Main --jdbc total [number]
-          Main --jdbc close <number>
+        Usage: Main <--jdbc|--jpa> <command>
+          open <DEBIT|SAVINGS|CREDIT> <number> <owner> <balance>
+          find <number>
+          list
+          deposit <number> <amount>
+          withdraw <number> <amount>
+          transfer <from> <to> <amount> (JDBC mode)
+          history [number]
+          total [number]
+          close <number>
         """;
 
-    private JdbcAccountCommands() {
+    private PersistentAccountCommands() {
     }
 
     static void run(String[] args) {
         if (args.length < 2) {
             throw new IllegalArgumentException(USAGE);
         }
+        boolean jpa = args[0].equals("--jpa");
+        if (jpa && args[1].equals("transfer")) {
+            throw new IllegalArgumentException("Transfers are available in --jdbc mode");
+        }
         DataSource database = PostgresConnections.fromEnvironment();
-        AccountService accounts = new AccountService(new JdbcAccountRepository(database));
+        if (args[1].equals("history") || args[1].equals("total")) {
+            showHistory(args, new JdbcTransactionJournal(database));
+        } else if (jpa) {
+            try (var factory = JpaPersistence.open(database)) {
+                runAccountCommand(args, new AccountService(new JpaAccountRepository(factory)), database);
+            }
+        } else {
+            runAccountCommand(args, new AccountService(new JdbcAccountRepository(database)), database);
+        }
+    }
+
+    private static void runAccountCommand(String[] args, AccountService accounts, DataSource database) {
         switch (args[1]) {
             case "open" -> {
                 requireLength(args, 6);
@@ -81,28 +98,27 @@ final class JdbcAccountCommands {
                 transfers.transfer(new AccountNumber(args[2]), new AccountNumber(args[3]), new BigDecimal(args[4]));
                 System.out.println("Transfer completed");
             }
-            case "history", "total" -> {
-                if (args.length > 3) {
-                    throw new IllegalArgumentException(USAGE);
-                }
-                TransactionHistory journal = new JdbcTransactionJournal(database);
-                List<Transaction> transactions = args.length == 3
-                    ? journal.findByAccount(new AccountNumber(args[2])) : journal.findAll();
-                if (args[1].equals("history")) {
-                    if (transactions.isEmpty()) {
-                        System.out.println("No transactions");
-                    }
-                    transactions.forEach(JdbcAccountCommands::printTransaction);
-                } else {
-                    System.out.println("Total amount: " + new BankReports().totalAmount(transactions).toPlainString());
-                }
-            }
             case "close" -> {
                 requireLength(args, 3);
                 boolean closed = accounts.close(new AccountNumber(args[2]));
                 System.out.println(closed ? "Account closed" : "Account not found");
             }
             default -> throw new IllegalArgumentException(USAGE);
+        }
+    }
+
+    private static void showHistory(String[] args, TransactionHistory journal) {
+        if (args.length > 3) {
+            throw new IllegalArgumentException(USAGE);
+        }
+        List<Transaction> transactions = args.length == 3
+            ? journal.findByAccount(new AccountNumber(args[2])) : journal.findAll();
+        if (args[1].equals("total")) {
+            System.out.println("Total amount: " + new BankReports().totalAmount(transactions).toPlainString());
+        } else if (transactions.isEmpty()) {
+            System.out.println("No transactions");
+        } else {
+            transactions.forEach(PersistentAccountCommands::printTransaction);
         }
     }
 
