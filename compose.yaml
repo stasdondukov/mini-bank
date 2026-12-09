@@ -2,16 +2,16 @@ services:
   postgres:
     image: postgres:17
     environment:
-      POSTGRES_DB: bank
+      POSTGRES_DB: ${BANK_DB_NAME:-bank}
       POSTGRES_USER: bank
       POSTGRES_PASSWORD: ${BANK_DB_PASSWORD:?Set BANK_DB_PASSWORD}
     ports:
-      - "127.0.0.1:55432:5432"
+      - "127.0.0.1:${BANK_DB_PORT:-55432}:5432"
     volumes:
       - bank_data:/var/lib/postgresql/data
       - ./src/main/resources/db/schema.sql:/docker-entrypoint-initdb.d/01.sql:ro
     healthcheck:
-      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "bank", "-d", "bank"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
       interval: 2s
       timeout: 3s
       retries: 15

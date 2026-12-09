@@ -4,7 +4,6 @@ import bank.adapters.jdbc.AccountStorageException;
 import bank.adapters.jdbc.JdbcAccountRepository;
 import bank.adapters.jdbc.JdbcTransactionJournal;
 import bank.adapters.jdbc.JdbcTransferUnitOfWork;
-import bank.adapters.jdbc.PostgresConnections;
 import bank.application.AccountService;
 import bank.application.BankReports;
 import bank.application.BlockedAccountRegistry;
@@ -19,47 +18,29 @@ import bank.domain.PercentCommission;
 import bank.domain.Transaction;
 import bank.domain.TransactionStatus;
 import bank.domain.TransactionType;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
-import org.postgresql.ds.PGSimpleDataSource;
 
 import java.math.BigDecimal;
-import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
 import java.util.List;
-import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 @EnabledIfEnvironmentVariable(named = "BANK_JDBC_TESTS", matches = "true")
-class JdbcTransferTest {
+class JdbcTransferTest extends PostgresIntegrationTest {
     private static final AccountNumber A = new AccountNumber("0000000001");
     private static final AccountNumber B = new AccountNumber("0000000002");
     private static final AccountNumber UNKNOWN = new AccountNumber("0000000003");
 
-    private String schema;
-    private PGSimpleDataSource database;
-    private PGSimpleDataSource scoped;
     private JdbcTransactionJournal journal;
     private TransferEventPublisher events;
     private AtomicInteger published;
 
     @BeforeEach
-    void setUp() throws Exception {
-        database = (PGSimpleDataSource) PostgresConnections.fromEnvironment();
-        scoped = (PGSimpleDataSource) PostgresConnections.fromEnvironment();
-        schema = "stage5_" + UUID.randomUUID().toString().replace("-", "");
-        try (var connection = database.getConnection(); var command = connection.createStatement()) {
-            command.execute("CREATE SCHEMA " + schema);
-        }
-        scoped.setCurrentSchema(schema);
-        try (var input = getClass().getResourceAsStream("/db/schema.sql");
-             var connection = scoped.getConnection(); var command = connection.createStatement()) {
-            command.execute(new String(input.readAllBytes(), StandardCharsets.UTF_8));
-        }
+    void setUp() {
         var accounts = new JdbcAccountRepository(scoped);
         accounts.create(new DebitAccount(A, "Ivan", 1000));
         accounts.create(new DebitAccount(B, "Anna", 500));
@@ -67,15 +48,6 @@ class JdbcTransferTest {
         events = new TransferEventPublisher();
         published = new AtomicInteger();
         events.subscribe(transaction -> published.incrementAndGet());
-    }
-
-    @AfterEach
-    void tearDown() throws SQLException {
-        if (schema != null) {
-            try (var connection = database.getConnection(); var command = connection.createStatement()) {
-                command.execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE");
-            }
-        }
     }
 
     @Test

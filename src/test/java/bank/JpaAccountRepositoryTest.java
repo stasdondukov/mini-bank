@@ -2,7 +2,6 @@ package bank;
 
 import bank.adapters.jdbc.JdbcAccountRepository;
 import bank.adapters.jdbc.JdbcTransactionJournal;
-import bank.adapters.jdbc.PostgresConnections;
 import bank.adapters.jpa.JpaAccountRepository;
 import bank.adapters.jpa.JpaPersistence;
 import bank.application.AccountService;
@@ -13,53 +12,20 @@ import bank.domain.InsufficientFundsException;
 import bank.domain.SavingsAccount;
 import bank.domain.Transaction;
 import bank.domain.TransactionType;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
-import org.postgresql.ds.PGSimpleDataSource;
 
 import java.math.BigDecimal;
-import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
 import java.util.List;
-import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 @EnabledIfEnvironmentVariable(named = "BANK_JDBC_TESTS", matches = "true")
-class JpaAccountRepositoryTest {
+class JpaAccountRepositoryTest extends PostgresIntegrationTest {
     private static final AccountNumber A = new AccountNumber("0000000001");
     private static final AccountNumber B = new AccountNumber("0000000002");
     private static final AccountNumber C = new AccountNumber("0000000003");
-
-    private String schema;
-    private PGSimpleDataSource database;
-    private PGSimpleDataSource scoped;
-
-    @BeforeEach
-    void setUp() throws Exception {
-        database = (PGSimpleDataSource) PostgresConnections.fromEnvironment();
-        scoped = (PGSimpleDataSource) PostgresConnections.fromEnvironment();
-        schema = "stage7_" + UUID.randomUUID().toString().replace("-", "");
-        try (var connection = database.getConnection(); var statement = connection.createStatement()) {
-            statement.execute("CREATE SCHEMA " + schema);
-        }
-        scoped.setCurrentSchema(schema);
-        try (var input = getClass().getResourceAsStream("/db/schema.sql");
-             var connection = scoped.getConnection(); var statement = connection.createStatement()) {
-            statement.execute(new String(input.readAllBytes(), StandardCharsets.UTF_8));
-        }
-    }
-
-    @AfterEach
-    void tearDown() throws SQLException {
-        if (schema != null) {
-            try (var connection = database.getConnection(); var statement = connection.createStatement()) {
-                statement.execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE");
-            }
-        }
-    }
 
     @Test
     void jpaAndJdbcShareAccountsBalancesAndHistory() {
