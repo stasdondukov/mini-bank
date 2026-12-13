@@ -14,12 +14,12 @@ public final class InMemoryAccountRepository implements AccountRepository {
     private final Map<AccountNumber, BankAccount> data = new HashMap<>();
 
     @Override
-    public Optional<BankAccount> findById(AccountNumber number) {
+    public synchronized Optional<BankAccount> findById(AccountNumber number) {
         return Optional.ofNullable(data.get(number));
     }
 
     @Override
-    public void save(BankAccount account) {
+    public synchronized void save(BankAccount account) {
         if (account == null) {
             throw new IllegalArgumentException("Value must not be null");
         }
@@ -27,12 +27,12 @@ public final class InMemoryAccountRepository implements AccountRepository {
     }
 
     @Override
-    public boolean deleteById(AccountNumber number) {
+    public synchronized boolean deleteById(AccountNumber number) {
         return data.remove(number) != null;
     }
 
     @Override
-    public List<BankAccount> findAll() {
+    public synchronized List<BankAccount> findAll() {
         return new ArrayList<>(data.values());
     }
 }

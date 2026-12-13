@@ -8,10 +8,12 @@ import bank.application.TransferApplicationService;
 import bank.application.TransferService;
 import bank.application.annotation.RequiresRole;
 import bank.domain.AccountNumber;
+import bank.domain.AccountType;
 import bank.domain.BankAccount;
 import bank.ports.AccountRepository;
 import bank.ports.Repository;
 
+import java.math.BigDecimal;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
@@ -40,6 +42,10 @@ public class BankService {
         this.accountService = accountService;
         this.transferApplicationService = transferApplicationService;
         this.reportService = reportService;
+    }
+
+    public BankAccount createAccount(AccountType type, String owner, BigDecimal initialBalance) {
+        return accountService.createAccount(type, owner, initialBalance);
     }
 
     public void openAccount(BankAccount account) {

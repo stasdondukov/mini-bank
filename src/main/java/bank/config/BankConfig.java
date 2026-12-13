@@ -10,6 +10,7 @@ import bank.application.TransactionJournal;
 import bank.application.TransferApplicationService;
 import bank.application.TransferService;
 import bank.domain.CommissionPolicy;
+import bank.domain.DefaultAccountFactory;
 import bank.domain.NoCommission;
 import bank.ports.AccountRepository;
 import bank.ports.NotificationService;
@@ -52,8 +53,13 @@ public class BankConfig {
     }
 
     @Bean
-    public AccountService accountService(AccountRepository accounts) {
-        return new AccountService(accounts);
+    public DefaultAccountFactory accountFactory() {
+        return new DefaultAccountFactory();
+    }
+
+    @Bean
+    public AccountService accountService(AccountRepository accounts, DefaultAccountFactory factory) {
+        return new AccountService(accounts, factory);
     }
 
     @Bean

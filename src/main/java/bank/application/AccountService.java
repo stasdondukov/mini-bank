@@ -1,8 +1,10 @@
 package bank.application;
 
 import bank.domain.AccountNumber;
+import bank.domain.AccountType;
 import bank.domain.BankAccount;
 import bank.domain.DebitAccount;
+import bank.domain.DefaultAccountFactory;
 import bank.domain.Money;
 import bank.domain.TransactionType;
 import bank.ports.AccountRepository;
@@ -11,6 +13,7 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.BiConsumer;
@@ -23,12 +26,33 @@ public class AccountService {
     );
 
     private final AccountRepository accounts;
+    private final DefaultAccountFactory factory;
+    private long nextAccountNumber = 1;
 
     public AccountService(AccountRepository accounts) {
-        this.accounts = accounts;
+        this(accounts, new DefaultAccountFactory());
     }
 
-    public void open(BankAccount account) {
+    public AccountService(AccountRepository accounts, DefaultAccountFactory factory) {
+        this.accounts = accounts;
+        this.factory = factory;
+    }
+
+    public synchronized BankAccount createAccount(AccountType type, String owner, BigDecimal initialBalance) {
+        AccountNumber number;
+        do {
+            if (nextAccountNumber > 9_999_999_999L) {
+                throw new IllegalStateException("No account numbers available");
+            }
+            number = new AccountNumber(String.format(Locale.ROOT, "%010d", nextAccountNumber++));
+        } while (accounts.findById(number).isPresent());
+
+        BankAccount account = factory.create(type, number, owner, initialBalance);
+        open(account);
+        return account;
+    }
+
+    public synchronized void open(BankAccount account) {
         if (account == null) {
             throw new IllegalArgumentException("Account must not be null");
         }
