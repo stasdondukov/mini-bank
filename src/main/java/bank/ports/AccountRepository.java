@@ -12,6 +12,14 @@ public interface AccountRepository extends AccountLookup, AccountListing {
         save(account);
     }
 
+    default boolean createIfAbsent(BankAccount account) {
+        if (findById(account.getId()).isPresent()) {
+            return false;
+        }
+        create(account);
+        return true;
+    }
+
     void save(BankAccount account);
 
     boolean deleteById(AccountNumber number);

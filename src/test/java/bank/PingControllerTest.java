@@ -15,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class PingControllerTest {
     @Test
     void pingReturnsJson() throws Exception {
-        try (var context = SpringApplication.run(MiniBankApplication.class, "--server.port=0")) {
+        try (var context = SpringApplication.run(MiniBankApplication.class, "--spring.profiles.active=memory", "--server.port=0")) {
             String port = context.getEnvironment().getRequiredProperty("local.server.port");
             URI uri = URI.create("http://127.0.0.1:" + port + "/api/ping");
             HttpRequest request = HttpRequest.newBuilder(uri).GET().build();

@@ -21,7 +21,7 @@ class AccountControllerTest {
 
     @Test
     void createsListsAndFindsAccounts() throws Exception {
-        try (var context = SpringApplication.run(MiniBankApplication.class, "--server.port=0")) {
+        try (var context = SpringApplication.run(MiniBankApplication.class, "--spring.profiles.active=memory", "--server.port=0")) {
             String url = "http://127.0.0.1:" + context.getEnvironment().getRequiredProperty("local.server.port");
             assertEquals(0, mapper.readTree(get(url + "/api/accounts").body()).size());
 

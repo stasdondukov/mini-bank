@@ -39,17 +39,14 @@ public class AccountService {
     }
 
     public synchronized BankAccount createAccount(AccountType type, String owner, BigDecimal initialBalance) {
-        AccountNumber number;
-        do {
-            if (nextAccountNumber > 9_999_999_999L) {
-                throw new IllegalStateException("No account numbers available");
+        while (nextAccountNumber <= 9_999_999_999L) {
+            AccountNumber number = new AccountNumber(String.format(Locale.ROOT, "%010d", nextAccountNumber++));
+            BankAccount account = factory.create(type, number, owner, initialBalance);
+            if (accounts.createIfAbsent(account)) {
+                return account;
             }
-            number = new AccountNumber(String.format(Locale.ROOT, "%010d", nextAccountNumber++));
-        } while (accounts.findById(number).isPresent());
-
-        BankAccount account = factory.create(type, number, owner, initialBalance);
-        open(account);
-        return account;
+        }
+        throw new IllegalStateException("No account numbers available");
     }
 
     public synchronized void open(BankAccount account) {

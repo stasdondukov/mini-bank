@@ -16,10 +16,12 @@ import bank.ports.AccountRepository;
 import bank.ports.NotificationService;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Profile;
 
 @Configuration
 public class BankConfig {
     @Bean
+    @Profile("memory")
     public AccountRepository accountRepository() {
         return new InMemoryAccountRepository();
     }
@@ -40,11 +42,13 @@ public class BankConfig {
     }
 
     @Bean
+    @Profile("memory")
     public TransactionJournal transactionJournal() {
         return new TransactionJournal();
     }
 
     @Bean
+    @Profile("memory")
     public TransferService transferService(CommissionPolicy commissionPolicy,
                                            NotificationService notificationService,
                                            BlockedAccountRegistry blockedAccounts,

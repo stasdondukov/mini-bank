@@ -22,7 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class BankConfigTest {
     @Test
     void servicesUseConfiguredRepository() {
-        try (var context = SpringApplication.run(MiniBankApplication.class, "--server.port=0")) {
+        try (var context = SpringApplication.run(MiniBankApplication.class, "--spring.profiles.active=memory", "--server.port=0")) {
             assertInstanceOf(InMemoryAccountRepository.class, context.getBean(AccountRepository.class));
             checkTransfer(context);
         }
@@ -40,7 +40,7 @@ class BankConfigTest {
             )
         );
 
-        try (var context = application.run("--server.port=0")) {
+        try (var context = application.run("--spring.profiles.active=memory", "--server.port=0")) {
             assertInstanceOf(AccountRepositoryAdapter.class, context.getBean(AccountRepository.class));
             checkTransfer(context);
             AccountRepository original = context.getBean("accountRepository", AccountRepository.class);

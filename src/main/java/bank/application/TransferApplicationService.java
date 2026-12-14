@@ -19,10 +19,12 @@ public class TransferApplicationService {
     public void transfer(AccountNumber fromNumber, AccountNumber toNumber, double amount) {
         Optional<BankAccount> from = accounts.findById(fromNumber);
         Optional<BankAccount> to = accounts.findById(toNumber);
-        transferService.transfer(
-            from.orElseThrow(() -> new InvalidTransferException("Source account not found")),
-            to.orElseThrow(() -> new InvalidTransferException("Destination account not found")),
-            amount
-        );
+        BankAccount source = from.orElseThrow(() -> new InvalidTransferException("Source account not found"));
+        BankAccount destination = to.orElseThrow(() -> new InvalidTransferException("Destination account not found"));
+        if (transferService.usesUnitOfWork()) {
+            transferService.transfer(fromNumber, toNumber, amount);
+        } else {
+            transferService.transfer(source, destination, amount);
+        }
     }
 }

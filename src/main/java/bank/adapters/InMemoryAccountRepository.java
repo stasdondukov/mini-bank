@@ -19,6 +19,15 @@ public final class InMemoryAccountRepository implements AccountRepository {
     }
 
     @Override
+    public synchronized boolean createIfAbsent(BankAccount account) {
+        if (data.containsKey(account.getId())) {
+            return false;
+        }
+        save(account);
+        return true;
+    }
+
+    @Override
     public synchronized void save(BankAccount account) {
         if (account == null) {
             throw new IllegalArgumentException("Value must not be null");

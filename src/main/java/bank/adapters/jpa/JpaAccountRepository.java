@@ -44,6 +44,19 @@ public final class JpaAccountRepository implements AccountRepository {
     }
 
     @Override
+    public boolean createIfAbsent(BankAccount account) {
+        try {
+            create(account);
+            return true;
+        } catch (IllegalStateException failure) {
+            if (isDuplicate(failure)) {
+                return false;
+            }
+            throw failure;
+        }
+    }
+
+    @Override
     public void save(BankAccount account) {
         AccountNumber number = accountNumber(account);
         write("Could not save account " + number.value(), manager -> {

@@ -33,6 +33,7 @@ public final class JdbcAccountRepository implements AccountRepository {
         INSERT INTO accounts (account_number, owner, account_type, balance, minimum_balance, credit_limit)
         VALUES (?, ?, ?, ?, ?, ?)
         """;
+    private static final String INSERT_IF_ABSENT = INSERT + "ON CONFLICT (account_number) DO NOTHING";
     private static final String UPSERT = INSERT + """
         ON CONFLICT (account_number) DO UPDATE SET
             owner = EXCLUDED.owner, account_type = EXCLUDED.account_type, balance = EXCLUDED.balance,
@@ -49,12 +50,17 @@ public final class JdbcAccountRepository implements AccountRepository {
 
     @Override
     public void create(BankAccount account) {
-        write(account, INSERT);
+        requireWrite(account, INSERT);
+    }
+
+    @Override
+    public boolean createIfAbsent(BankAccount account) {
+        return write(account, INSERT_IF_ABSENT);
     }
 
     @Override
     public void save(BankAccount account) {
-        write(account, UPSERT);
+        requireWrite(account, UPSERT);
     }
 
     @Override
@@ -145,7 +151,13 @@ public final class JdbcAccountRepository implements AccountRepository {
         }
     }
 
-    private void write(BankAccount account, String sql) {
+    private void requireWrite(BankAccount account, String sql) {
+        if (!write(account, sql)) {
+            throw new AccountStorageException("Account is closed: " + account.getId().value());
+        }
+    }
+
+    private boolean write(BankAccount account, String sql) {
         if (account == null) {
             throw new IllegalArgumentException("Value must not be null");
         }
@@ -173,9 +185,7 @@ public final class JdbcAccountRepository implements AccountRepository {
                 }
                 default -> throw new IllegalArgumentException("Unsupported account type");
             }
-            if (query.executeUpdate() != 1) {
-                throw new AccountStorageException("Account is closed: " + number);
-            }
+            return query.executeUpdate() == 1;
         } catch (SQLException e) {
             if ("23505".equals(e.getSQLState())) {
                 throw new AccountStorageException("Account number already exists: " + number, e);

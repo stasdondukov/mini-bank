@@ -56,6 +56,10 @@ public class TransferService {
         this.unitOfWork = unitOfWork;
     }
 
+    public boolean usesUnitOfWork() {
+        return unitOfWork != null;
+    }
+
     public boolean isAccountBlocked(AccountNumber number) {
         return blockedAccounts.isBlocked(number);
     }
