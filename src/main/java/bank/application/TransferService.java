@@ -68,16 +68,27 @@ public class TransferService {
         if (journal == null) {
             throw new IllegalStateException("Transfer accounts by number when using persistent storage");
         }
-        validateTransfer(from, to, decimalAmount(amount));
+        BigDecimal decimal = decimalAmount(amount);
+        validateTransfer(from, to, decimal);
         from.transferTo(to, amount, commissionPolicy.calculate(amount));
-        events.publish(recordSuccess(from.getNumber(), to.getNumber(), amount));
+        events.publish(recordSuccess(from.getNumber(), to.getNumber(), decimal));
+    }
+
+    public Transaction transfer(BankAccount from, BankAccount to, BigDecimal amount) {
+        if (journal == null) {
+            throw new IllegalStateException("Transfer accounts by number when using persistent storage");
+        }
+        Money.requireCentPrecision(amount);
+        validateTransfer(from, to, amount);
+        from.transferTo(to, amount, commissionFor(amount));
+        return publishSuccess(recordSuccess(from.getNumber(), to.getNumber(), amount));
     }
 
     public void transfer(AccountNumber from, AccountNumber to, double amount) {
         transfer(from, to, decimalAmount(amount));
     }
 
-    public void transfer(AccountNumber from, AccountNumber to, BigDecimal amount) {
+    public Transaction transfer(AccountNumber from, AccountNumber to, BigDecimal amount) {
         Objects.requireNonNull(from);
         Objects.requireNonNull(to);
         if (unitOfWork == null) {
@@ -86,18 +97,26 @@ public class TransferService {
         Money.requireCentPrecision(amount);
         Transaction transaction = unitOfWork.execute(from, to, amount, (source, destination) -> {
             validateTransfer(source, destination, amount);
-            double commission = commissionPolicy.calculate(amount.doubleValue());
-            if (!Double.isFinite(commission) || commission < 0) {
-                throw new InvalidAmountException("Commission must be finite and non-negative");
-            }
-            BigDecimal roundedCommission = BigDecimal.valueOf(commission).setScale(2, RoundingMode.HALF_UP);
-            source.transferTo(destination, amount, roundedCommission);
+            source.transferTo(destination, amount, commissionFor(amount));
         });
+        return publishSuccess(transaction);
+    }
+
+    private BigDecimal commissionFor(BigDecimal amount) {
+        double commission = commissionPolicy.calculate(amount.doubleValue());
+        if (!Double.isFinite(commission) || commission < 0) {
+            throw new InvalidAmountException("Commission must be finite and non-negative");
+        }
+        return BigDecimal.valueOf(commission).setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private Transaction publishSuccess(Transaction transaction) {
         try {
             events.publish(transaction);
         } catch (RuntimeException failure) {
             LOGGER.log(System.Logger.Level.WARNING, "Transfer completed but a listener failed", failure);
         }
+        return transaction;
     }
 
     private static BigDecimal decimalAmount(double amount) {
@@ -122,7 +141,7 @@ public class TransferService {
         }
     }
 
-    private Transaction recordSuccess(AccountNumber from, AccountNumber to, double amount) {
+    private Transaction recordSuccess(AccountNumber from, AccountNumber to, BigDecimal amount) {
         synchronized (journal) {
             Transaction transaction = new Transaction(
                 journal.size() + 1L,
@@ -130,7 +149,8 @@ public class TransferService {
                 from,
                 to,
                 amount,
-                TransactionStatus.SUCCESS
+                TransactionStatus.SUCCESS,
+                null
             );
             journal.add(transaction);
             return transaction;

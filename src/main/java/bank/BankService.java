@@ -10,6 +10,7 @@ import bank.application.annotation.RequiresRole;
 import bank.domain.AccountNumber;
 import bank.domain.AccountType;
 import bank.domain.BankAccount;
+import bank.domain.Transaction;
 import bank.ports.AccountRepository;
 import bank.ports.Repository;
 
@@ -127,6 +128,10 @@ public class BankService {
     @RequiresRole("ADMIN")
     public boolean closeAccount(AccountNumber number) {
         return accountService.close(number);
+    }
+
+    public Transaction transfer(AccountNumber fromNumber, AccountNumber toNumber, BigDecimal amount) {
+        return transferApplicationService.transfer(fromNumber, toNumber, amount);
     }
 
     public void transfer(AccountNumber fromNumber, AccountNumber toNumber, double amount) {

@@ -1,5 +1,6 @@
 package bank.adapters.jdbc;
 
+import bank.domain.AccountNotFoundException;
 import bank.domain.AccountNumber;
 import bank.domain.AccountType;
 import bank.domain.BankAccount;
@@ -132,12 +133,12 @@ public final class JdbcAccountRepository implements AccountRepository {
 
     static BankAccount lockAccount(PreparedStatement query, AccountNumber number) throws SQLException {
         if (number == null) {
-            throw new IllegalArgumentException("Account not found or closed: null");
+            throw new AccountNotFoundException("Account not found or closed: null");
         }
         query.setString(1, number.value());
         try (ResultSet result = query.executeQuery()) {
             if (!result.next()) {
-                throw new IllegalArgumentException("Account not found or closed: " + number.value());
+                throw new AccountNotFoundException("Account not found or closed: " + number.value());
             }
             return readAccount(result);
         }
